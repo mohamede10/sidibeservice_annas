@@ -92,6 +92,7 @@ export default function VirementsPage() {
   const [search, setSearch] = useState('');
   const [validatingId, setValidatingId] = useState<number | null>(null);
   const [confirmingId, setConfirmingId] = useState<number | null>(null);
+  const [cancellingId, setCancellingId] = useState<number | null>(null);
   const [virementToDelete, setVirementToDelete] = useState<VirementRecord | null>(null);
   const [deletingVirement, setDeletingVirement] = useState(false);
 
@@ -245,6 +246,29 @@ export default function VirementsPage() {
       showError('Erreur réseau', 'Erreur réseau');
     } finally {
       setValidatingId(null);
+    }
+  };
+
+  const handleAnnulerVirement = async (id: number) => {
+    setConfirmingId(null);
+    try {
+      setCancellingId(id);
+      const res = await fetch(`/api/virements?id=${id}`, {
+        method: 'DELETE',
+      });
+      const data = await res.json();
+      if (data.success) {
+        showSuccess(data.message || 'Virement annulé avec succès.', 'Virement annulé');
+        setVirements((prev) => prev.filter((v) => v.id !== id));
+        fetchVirements();
+      } else {
+        showError(data.error || 'Erreur lors de l\'annulation du virement.', 'Erreur');
+      }
+    } catch (err) {
+      console.error(err);
+      showError('Erreur réseau lors de l\'annulation du virement.', 'Erreur réseau');
+    } finally {
+      setCancellingId(null);
     }
   };
 
@@ -561,10 +585,12 @@ export default function VirementsPage() {
                           <span>Oui</span>
                         </button>
                         <button
-                          onClick={() => setConfirmingId(null)}
-                          className="px-3 py-1.5 rounded-xl bg-slate-700 hover:bg-slate-600 text-slate-300 text-xs font-bold transition-colors"
+                          onClick={() => handleAnnulerVirement(v.id)}
+                          disabled={cancellingId === v.id || validatingId === v.id}
+                          className="px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold transition-colors disabled:opacity-50 flex items-center gap-1 shadow-md shadow-rose-600/30"
+                          title="Annuler et supprimer ce versement"
                         >
-                          Non
+                          <span>{cancellingId === v.id ? 'Annulation...' : 'Non (Annuler)'}</span>
                         </button>
                       </div>
                     ) : (
