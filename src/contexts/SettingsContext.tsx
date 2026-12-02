@@ -67,6 +67,7 @@ interface SettingsContextType {
   settings: CompanySettings;
   loading: boolean;
   updateSettings: (newSettings: Partial<CompanySettings>) => Promise<boolean>;
+  applySettings: (newSettings: Partial<CompanySettings>) => void;
   refreshSettings: () => Promise<void>;
 }
 
@@ -74,6 +75,7 @@ const SettingsContext = createContext<SettingsContextType>({
   settings: defaultSettings,
   loading: true,
   updateSettings: async () => false,
+  applySettings: () => {},
   refreshSettings: async () => {},
 });
 
@@ -83,7 +85,7 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
 
   const fetchSettings = async () => {
     try {
-      const res = await fetch('/api/settings?t=' + Date.now());
+      const res = await fetch('/api/settings?t=' + Date.now(), { cache: 'no-store' });
       if (res.ok) {
         const data = await res.json();
         if (data.success && data.settings) {
@@ -100,6 +102,10 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     fetchSettings();
   }, []);
+
+  const applySettings = (newSettings: Partial<CompanySettings>) => {
+    setSettings((prev) => ({ ...prev, ...newSettings }));
+  };
 
   const updateSettings = async (newSettings: Partial<CompanySettings>): Promise<boolean> => {
     try {
@@ -126,6 +132,7 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
         settings,
         loading,
         updateSettings,
+        applySettings,
         refreshSettings: fetchSettings,
       }}
     >

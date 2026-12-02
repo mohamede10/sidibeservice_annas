@@ -27,12 +27,15 @@ import {
   Receipt,
   ShoppingCart,
   ArrowDownToLine,
+  FileText,
 } from 'lucide-react';
 import { formatCurrency } from '@/lib/utils';
 import { downloadCsv, stampFilename } from '@/lib/exportCsv';
+import { downloadProductsPdf, ProductPdfRow } from '@/lib/productsPdf';
 import AnimatedModal from '@/components/AnimatedModal';
 import ExportButton from '@/components/ExportButton';
 import { useAuth } from '@/contexts/AuthContext';
+import { useSettings } from '@/contexts/SettingsContext';
 import { useToast } from '@/contexts/ToastContext';
 
 interface Variante {
@@ -64,12 +67,14 @@ interface Produit {
 
 export default function ProduitsPage() {
   const { canManageProducts, isAdmin, isGerant, isVendeur, user } = useAuth();
+  const { settings } = useSettings();
   const { showSuccess, showError, showWarning } = useToast();
 
   const [produits, setProduits] = useState<Produit[]>([]);
   const [categories, setCategories] = useState<Array<{ id: number; nom: string }>>([]);
   const [pointsDeVente, setPointsDeVente] = useState<Array<{ id: number; nom: string; codeBoutique?: string; ville?: string }>>([]);
   const [loading, setLoading] = useState(true);
+  const [exportingPdf, setExportingPdf] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
   const [priceFilter, setPriceFilter] = useState('');
   const [priceFilterMode, setPriceFilterMode] = useState<'exact' | 'max' | 'min'>('exact');
@@ -443,6 +448,103 @@ export default function ProduitsPage() {
     showSuccess(`${rows.length} ligne(s) exportée(s).`, 'Export Excel');
   };
 
+  const handleExportProduitsPdf = async () => {
+    if (filtered.length === 0) {
+      showWarning('Aucun produit à exporter pour ce filtre.');
+      return;
+    }
+
+    try {
+      setExportingPdf(true);
+      const pdfRows: ProductPdfRow[] = [];
+
+      filtered.forEach((p) => {
+        const variants =
+          p.variantes.length > 0
+            ? p.variantes
+            : ([{ id: 0, prix: 0, quantiteStock: p.totalStock || 0 }] as Variante[]);
+        const bStats = effectivePointDeVenteId ? p.statsParBoutique?.[effectivePointDeVenteId] : undefined;
+        const prodVendu = bStats ? bStats.vendu : (p.totalVendu ?? 0);
+        const prodTotalStock = bStats
+          ? bStats.stock
+          : effectivePointDeVenteId
+            ? variants.reduce(
+                (sum, v) =>
+                  sum + (v.stocksParPoint?.find((s) => s.pointDeVenteId === effectivePointDeVenteId)?.quantite ?? 0),
+                0
+              )
+            : (p.totalStock ?? variants.reduce((sum, v) => sum + v.quantiteStock, 0));
+        const prodEntrees = bStats ? bStats.ajoute : (p.totalAjoute ?? (prodTotalStock + prodVendu));
+
+        variants.forEach((v, vIdx) => {
+          const stockBoutique = effectivePointDeVenteId
+            ? v.stocksParPoint?.find((s) => s.pointDeVenteId === effectivePointDeVenteId)?.quantite ?? 0
+            : v.quantiteStock;
+
+          pdfRows.push({
+            nom: p.nom,
+            ref: p.ref || `PRD-${p.id}`,
+            categorieNom: p.categorieNom || 'Général',
+            taille: v.taille || 'Standard',
+            couleur: v.couleur || 'Classique',
+            prixVente: v.prix || 0,
+            coutAchat: canManageProducts ? (v.coutAchat || 0) : undefined,
+            entrees: vIdx === 0 ? prodEntrees : null,
+            vendues: vIdx === 0 ? prodVendu : null,
+            stock: stockBoutique,
+          });
+        });
+      });
+
+      const filters: string[] = [];
+      if (selectedCategory) {
+        const cat = categories.find((c) => c.id === selectedCategory);
+        if (cat) filters.push(`Catégorie: ${cat.nom}`);
+      }
+      if (searchTerm.trim()) {
+        filters.push(`Recherche: "${searchTerm.trim()}"`);
+      }
+      if (priceFilter.trim()) {
+        const modeSym = priceFilterMode === 'exact' ? '=' : priceFilterMode === 'max' ? '<=' : '>=';
+        filters.push(`Prix ${modeSym} ${priceFilter.trim()} GNF`);
+      }
+
+      const boutiqueLabel = effectiveBoutique
+        ? `${effectiveBoutique.nom}${effectiveBoutique.codeBoutique ? ` (${effectiveBoutique.codeBoutique})` : ''}${effectiveBoutique.ville ? ` - ${effectiveBoutique.ville}` : ''}`
+        : 'Toutes les Boutiques (Stock Global)';
+
+      const fileName = await downloadProductsPdf({
+        rows: pdfRows,
+        productCount: filtered.length,
+        boutiqueLabel,
+        boutiqueCode: effectiveBoutique?.codeBoutique,
+        filterSummary: filters.length > 0 ? filters.join(' | ') : undefined,
+        generatedBy: user?.nom,
+        showCost: canManageProducts,
+        seuilStockFaible: settings.seuilStockFaible ?? 5,
+        devise: settings.symboleDevise || settings.devise || 'GNF',
+        company: {
+          companyName: settings.companyName,
+          logoUrl: settings.logoUrl,
+          description: settings.description,
+          telephone: settings.telephone,
+          email: settings.email,
+          adresse: settings.adresse,
+        },
+      });
+
+      showSuccess(
+        `Catalogue "${fileName}" (${pdfRows.length} ligne${pdfRows.length > 1 ? 's' : ''}) téléchargé en PDF.`,
+        'Export PDF réussi'
+      );
+    } catch (err) {
+      console.error('Erreur export PDF produits:', err);
+      showError('Impossible de générer le document PDF.', 'Erreur Export PDF');
+    } finally {
+      setExportingPdf(false);
+    }
+  };
+
   return (
     <div className="space-y-6">
       {/* Header */}
@@ -461,8 +563,28 @@ export default function ProduitsPage() {
           </p>
         </div>
 
-        <div className="flex items-center gap-3">
-          <ExportButton onExport={handleExportProduits} disabled={loading} count={filtered.length} />
+        <div className="flex flex-wrap items-center gap-2.5">
+          <ExportButton
+            onExport={handleExportProduits}
+            disabled={loading}
+            count={filtered.length}
+            label="Exporter CSV"
+          />
+          <button
+            type="button"
+            onClick={handleExportProduitsPdf}
+            disabled={loading || exportingPdf}
+            title="Télécharger le catalogue en PDF avec mise en forme et logo"
+            className="flex items-center gap-2 px-4 py-3 rounded-2xl bg-slate-900 border border-slate-700 text-slate-200 hover:text-white hover:border-amber-500/50 transition-colors text-sm font-semibold disabled:opacity-40 disabled:cursor-not-allowed"
+          >
+            {exportingPdf ? (
+              <RefreshCw className="w-4 h-4 text-amber-400 animate-spin" />
+            ) : (
+              <FileText className="w-4 h-4 text-amber-400" />
+            )}
+            <span>{exportingPdf ? 'Export PDF...' : 'Exporter PDF'}</span>
+            <span className="text-[10px] font-bold text-slate-500">{filtered.length}</span>
+          </button>
           <button
             onClick={fetchProduits}
             title="Actualiser"

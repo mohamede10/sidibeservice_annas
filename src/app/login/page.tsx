@@ -476,6 +476,7 @@ export default function LoginPage() {
                   src={settings.logoUrl || '/img/logo.jpeg'}
                   alt={settings.companyName || 'Logo Sidibe Services'}
                   fill
+                  unoptimized
                   sizes="(max-width: 640px) 96px, 112px"
                   priority
                   className="object-cover relative z-10"

@@ -121,7 +121,7 @@ function SectionHeader({
 export default function ParametresPage() {
   const { user, isAdmin } = useAuth();
   const { theme, setTheme } = useTheme();
-  const { settings, updateSettings, refreshSettings } = useSettings();
+  const { settings, updateSettings, applySettings, refreshSettings } = useSettings();
   const { showSuccess, showError, showWarning } = useToast();
 
   // ── Logo upload
@@ -193,39 +193,140 @@ export default function ParametresPage() {
     setDureeSessionHeures(settings.dureeSessionHeures ?? 8);
   }, [settings]);
 
+  // ── Optimise/redimensionne un logo côté client pour éviter les dépassements de taille serveur
+  const optimizeLogoFile = async (file: File): Promise<{ uploadFile: File; dataUrl: string }> => {
+    const rawDataUrl = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result || ''));
+      reader.onerror = () => reject(new Error('Lecture fichier impossible'));
+      reader.readAsDataURL(file);
+    });
+
+    const isSvgOrGif =
+      file.type === 'image/svg+xml' ||
+      file.type === 'image/gif' ||
+      /\.(svg|gif)$/i.test(file.name);
+
+    if (isSvgOrGif || (file.size <= 350 * 1024 && !file.type.includes('bmp'))) {
+      return { uploadFile: file, dataUrl: rawDataUrl };
+    }
+
+    try {
+      const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+        const image = new Image();
+        image.onload = () => resolve(image);
+        image.onerror = () => reject(new Error('Décodage image impossible'));
+        image.src = rawDataUrl;
+      });
+
+      const maxDim = 512;
+      const scale = Math.min(1, maxDim / Math.max(img.width || 1, img.height || 1));
+      const width = Math.max(1, Math.round((img.width || 512) * scale));
+      const height = Math.max(1, Math.round((img.height || 512) * scale));
+
+      const canvas = document.createElement('canvas');
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return { uploadFile: file, dataUrl: rawDataUrl };
+      ctx.drawImage(img, 0, 0, width, height);
+
+      const useJpeg = file.type === 'image/jpeg' || /\.jpe?g$/i.test(file.name);
+      const outputMime = useJpeg ? 'image/jpeg' : 'image/png';
+      const outputExt = useJpeg ? '.jpg' : '.png';
+      const optimizedDataUrl = canvas.toDataURL(outputMime, 0.9);
+
+      const blob = await new Promise<Blob | null>((resolve) =>
+        canvas.toBlob((b) => resolve(b), outputMime, 0.9)
+      );
+      if (!blob) return { uploadFile: file, dataUrl: rawDataUrl };
+
+      const baseName = file.name.replace(/\.[^.]+$/, '') || 'logo';
+      const optimizedFile = new File([blob], `${baseName}${outputExt}`, { type: outputMime });
+      return { uploadFile: optimizedFile, dataUrl: optimizedDataUrl };
+    } catch {
+      return { uploadFile: file, dataUrl: rawDataUrl };
+    }
+  };
+
   // ── Handlers logo
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
-    if (!file.type.startsWith('image/')) {
-      showError('Veuillez sélectionner un fichier image valide (PNG, JPG, WEBP).', 'Fichier invalide');
+
+    const isImageMime = file.type.startsWith('image/');
+    const isImageExt = /\.(png|jpe?g|webp|gif|svg|ico|bmp|avif)$/i.test(file.name);
+    if (!isImageMime && !isImageExt) {
+      showError('Veuillez sélectionner un fichier image valide (PNG, JPG, WEBP, SVG).', 'Fichier invalide');
       return;
     }
-    if (file.size > 5 * 1024 * 1024) {
-      showError("L'image ne doit pas dépasser 5 Mo.", 'Fichier trop lourd');
+    if (file.size > 15 * 1024 * 1024) {
+      showError("L'image ne doit pas dépasser 15 Mo.", 'Fichier trop lourd');
       return;
     }
-    setSelectedFile(file);
-    const reader = new FileReader();
-    reader.onload = () => setLogoPreview(reader.result as string);
-    reader.readAsDataURL(file);
+
+    try {
+      const { uploadFile, dataUrl } = await optimizeLogoFile(file);
+      setSelectedFile(uploadFile);
+      setLogoPreview(dataUrl);
+    } catch {
+      showError("Impossible de lire l'image sélectionnée.", 'Erreur lecture');
+    }
   };
 
   const handleUploadLogo = async () => {
-    if (!selectedFile) return;
+    if (!selectedFile && !logoPreview) return;
     try {
       setUploadingLogo(true);
-      const formData = new FormData();
-      formData.append('logo', selectedFile);
-      const res = await fetch('/api/settings/logo', { method: 'POST', body: formData });
-      const data = await res.json();
-      if (data.success && data.logoUrl) {
-        await refreshSettings();
+      let data: { success?: boolean; logoUrl?: string; settings?: Record<string, unknown>; error?: string } | null = null;
+      let status = 0;
+
+      if (selectedFile) {
+        const formData = new FormData();
+        formData.append('logo', selectedFile);
+        const res = await fetch('/api/settings/logo', { method: 'POST', body: formData });
+        status = res.status;
+        const raw = await res.text();
+        try {
+          data = JSON.parse(raw);
+        } catch {
+          data = null;
+        }
+      }
+
+      // Repli JSON si l'envoi multipart a échoué (ex: proxy/taille) et aperçu disponible
+      if ((!data || !data.success) && logoPreview && logoPreview.length < 1_500_000) {
+        const resJson = await fetch('/api/settings/logo', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ logoDataUrl: logoPreview }),
+        });
+        status = resJson.status;
+        const rawJson = await resJson.text();
+        try {
+          data = JSON.parse(rawJson);
+        } catch {
+          data = null;
+        }
+      }
+
+      if (data?.success && data.logoUrl) {
+        if (data.settings) {
+          applySettings(data.settings);
+        } else {
+          applySettings({ logoUrl: data.logoUrl });
+          await refreshSettings();
+        }
         setLogoPreview(null);
         setSelectedFile(null);
+        if (fileInputRef.current) fileInputRef.current.value = '';
         showSuccess('Le logo officiel a été mis à jour avec succès.', 'Logo modifié');
       } else {
-        showError(data.error || 'Erreur lors de la mise à jour du logo.', 'Erreur');
+        showError(
+          data?.error || `Échec du téléversement (statut ${status || 'inconnu'}).`,
+          'Erreur logo'
+        );
       }
     } catch (err) {
       console.error(err);
@@ -240,6 +341,7 @@ export default function ParametresPage() {
     if (ok) {
       setLogoPreview(null);
       setSelectedFile(null);
+      if (fileInputRef.current) fileInputRef.current.value = '';
       showSuccess('Le logo par défaut a été rétabli.', 'Logo réinitialisé');
     } else {
       showError('Impossible de réinitialiser le logo.', 'Erreur');
@@ -493,6 +595,9 @@ export default function ParametresPage() {
                   <img
                     src={logoPreview || settings.logoUrl || '/img/logo.jpeg'}
                     alt="Logo Entreprise"
+                    onError={(e) => {
+                      (e.currentTarget as HTMLImageElement).src = '/img/logo.jpeg';
+                    }}
                     className="w-full h-full object-cover rounded-2xl"
                   />
                 </div>
@@ -513,12 +618,13 @@ export default function ParametresPage() {
                   <p className="text-sm font-bold text-white">
                     {selectedFile ? selectedFile.name : 'Cliquez pour importer un nouveau logo'}
                   </p>
-                  <p className="text-xs text-slate-400 mt-1">PNG, JPG, WEBP jusqu&apos;à 5 Mo</p>
+                  <p className="text-xs text-slate-400 mt-1">PNG, JPG, WEBP, SVG (optimisé automatiquement)</p>
                 </div>
 
                 {selectedFile && (
                   <div className="flex items-center gap-3">
                     <button
+                      type="button"
                       onClick={handleUploadLogo}
                       disabled={uploadingLogo}
                       className="flex-1 py-3 px-4 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-sm flex items-center justify-center gap-2 transition-all shadow-lg shadow-amber-500/20"
@@ -527,7 +633,12 @@ export default function ParametresPage() {
                       <span>Enregistrer ce logo</span>
                     </button>
                     <button
-                      onClick={() => { setSelectedFile(null); setLogoPreview(null); }}
+                      type="button"
+                      onClick={() => {
+                        setSelectedFile(null);
+                        setLogoPreview(null);
+                        if (fileInputRef.current) fileInputRef.current.value = '';
+                      }}
                       className="py-3 px-4 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 font-semibold text-sm transition-colors"
                     >
                       Annuler
@@ -538,6 +649,7 @@ export default function ParametresPage() {
                 {settings.logoUrl !== '/img/logo.jpeg' && (
                   <div className="pt-2">
                     <button
+                      type="button"
                       onClick={handleResetDefaultLogo}
                       className="text-xs text-slate-400 hover:text-amber-400 underline transition-colors"
                     >
@@ -619,8 +731,8 @@ export default function ParametresPage() {
 
           {/* ════════════════════════════════════════════════════════════════════
               SECTION 3 : NOTIFICATIONS EMAIL & SMS (ADMIN)
-          ═══════════════════════════════════════════════════════════════════ */}
-          <section className="glass-card rounded-3xl p-6 sm:p-8">
+
+              <section className="glass-card rounded-3xl p-6 sm:p-8">
             <SectionHeader
               icon={Bell}
               title="Notifications Email & SMS"
@@ -629,7 +741,7 @@ export default function ParametresPage() {
             />
 
             <form onSubmit={handleSaveNotif} className="space-y-6">
-              {/* Toggles on/off */}
+             
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <ToggleSwitch
                   checked={notifSmsActive}
@@ -649,7 +761,7 @@ export default function ParametresPage() {
                 />
               </div>
 
-              {/* Config SMTP si email activé */}
+             
               {notifEmailActive && (
                 <div className="p-5 rounded-2xl border border-blue-500/20 bg-blue-500/5 space-y-4">
                   <h3 className="text-sm font-bold text-white flex items-center gap-2">
@@ -755,6 +867,8 @@ export default function ParametresPage() {
               </button>
             </form>
           </section>
+          ═══════════════════════════════════════════════════════════════════ */}
+          
 
           {/* ════════════════════════════════════════════════════════════════════
               SECTION 4 : STOCK & COMMERCE (ADMIN)
@@ -1078,7 +1192,14 @@ export default function ParametresPage() {
             </div>
             <div className="flex items-center gap-4 p-4 rounded-2xl bg-slate-900/60 border border-slate-800">
               <div className="w-14 h-14 rounded-2xl overflow-hidden border border-amber-500/30 p-0.5 bg-black">
-                <img src={settings.logoUrl || '/img/logo.jpeg'} alt="Logo Officiel" className="w-full h-full object-cover rounded-xl" />
+                <img
+                  src={settings.logoUrl || '/img/logo.jpeg'}
+                  alt="Logo Officiel"
+                  onError={(e) => {
+                    (e.currentTarget as HTMLImageElement).src = '/img/logo.jpeg';
+                  }}
+                  className="w-full h-full object-cover rounded-xl"
+                />
               </div>
               <div>
                 <p className="font-bold text-white text-sm">{settings.companyName || 'SIDIBE SERVICES'}</p>

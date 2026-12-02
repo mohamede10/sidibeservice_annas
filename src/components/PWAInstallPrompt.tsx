@@ -14,11 +14,13 @@ import {
   Zap,
 } from 'lucide-react';
 import { useToast } from '@/contexts/ToastContext';
+import { useSettings } from '@/contexts/SettingsContext';
 
 // ⚠️ NE PAS redéclarer BeforeInstallPromptEvent ici.
 // Il est déclaré globalement dans src/types/pwa.d.ts
 
 export default function PWAInstallPrompt() {
+  const { settings } = useSettings();
   const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null);
   const [isStandalone, setIsStandalone] = useState(false);
   const [isIOS, setIsIOS] = useState(false);
@@ -151,8 +153,8 @@ export default function PWAInstallPrompt() {
                 <div className="relative flex-shrink-0 w-12 h-12 rounded-2xl bg-gradient-to-br from-amber-400 to-amber-600 p-0.5 shadow-lg shadow-amber-500/25">
                   <div className="w-full h-full bg-[#0a0f1d] rounded-[14px] flex items-center justify-center overflow-hidden">
                     <img
-                      src="/img/logo.jpeg"
-                      alt="Logo Sidibe Multi-Services"
+                      src={settings.logoUrl || '/img/logo.jpeg'}
+                      alt={settings.companyName || 'Logo Sidibe Multi-Services'}
                       className="w-full h-full object-cover"
                       onError={(e) => {
                         (e.target as HTMLImageElement).src = '/icons/icon-96x96.png';
@@ -245,8 +247,8 @@ export default function PWAInstallPrompt() {
                 <div className="w-16 h-16 rounded-3xl bg-gradient-to-br from-amber-400 to-amber-600 p-0.5 mx-auto mb-3 shadow-xl shadow-amber-500/20">
                   <div className="w-full h-full bg-[#0a0f1d] rounded-[22px] flex items-center justify-center overflow-hidden">
                     <img
-                      src="/img/logo.jpeg"
-                      alt="Logo Sidibe Multi-Services"
+                      src={settings.logoUrl || '/img/logo.jpeg'}
+                      alt={settings.companyName || 'Logo Sidibe Multi-Services'}
                       className="w-full h-full object-cover"
                       onError={(e) => {
                         (e.target as HTMLImageElement).src = '/icons/icon-192x192.png';
