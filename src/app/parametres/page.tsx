@@ -999,7 +999,7 @@ export default function ParametresPage() {
                     <h3 className="text-sm font-bold text-white">Tentatives de connexion</h3>
                   </div>
                   <p className="text-xs text-slate-400">
-                    Nombre maximum d&apos;essais autorisés avant le blocage temporaire d&apos;un compte.
+                    Nombre maximum d&apos;essais autorisés avant le blocage temporaire d&apos;un compte
                   </p>
                   <div className="flex items-center gap-3">
                     <input
