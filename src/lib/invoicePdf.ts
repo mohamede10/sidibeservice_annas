@@ -31,6 +31,11 @@ export interface InvoiceData {
     prixUnitaire: number;
     totalLigne: number;
   }>;
+  /** Montant avant remise. Optionnel pour les anciens appels qui n'en disposent pas. */
+  sousTotal?: number;
+  /** Montant global de la remise accordée, en GNF. */
+  remise?: number;
+  /** Total net à payer (sousTotal - remise). */
   total: number;
   montantPaye: number;
   montantRestant: number;
@@ -48,6 +53,23 @@ export function formatGNF(montant: number | string | null | undefined): string {
   const rounded = Math.round(num);
   const formatted = rounded.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
   return `${formatted} GNF`;
+}
+
+function getRemiseFacture(data: InvoiceData): number {
+  const remise = typeof data.remise === 'number' ? data.remise : parseFloat(String(data.remise ?? 0));
+  return Number.isFinite(remise) ? Math.max(0, Math.round(remise)) : 0;
+}
+
+function getSousTotalFacture(data: InvoiceData): number {
+  if (typeof data.sousTotal === 'number' && Number.isFinite(data.sousTotal)) {
+    return Math.round(data.sousTotal);
+  }
+  return Math.round(data.total + getRemiseFacture(data));
+}
+
+/** Formate une remise avec un signe moins explicite. */
+function formatRemise(remise: number): string {
+  return `-${formatGNF(remise)}`;
 }
 
 /**
@@ -256,11 +278,21 @@ export function generateInvoicePdfDoc(data: InvoiceData): jsPDF {
   const totalsX = pageWidth - marginX - totalsWidth;
   let totY = finalY + 6;
 
+  const remiseFacture = getRemiseFacture(data);
+
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8.5);
   doc.setTextColor(71, 85, 105);
   doc.text('Sous-total HT :', totalsX, totY);
-  doc.text(formatGNF(data.total), pageWidth - marginX, totY, { align: 'right' });
+  doc.text(formatGNF(getSousTotalFacture(data)), pageWidth - marginX, totY, { align: 'right' });
+
+  if (remiseFacture > 0) {
+    totY += 5;
+    doc.text('Remise accordée :', totalsX, totY);
+    doc.setTextColor(22, 163, 74);
+    doc.text(formatRemise(remiseFacture), pageWidth - marginX, totY, { align: 'right' });
+    doc.setTextColor(71, 85, 105);
+  }
 
   totY += 5;
   doc.text('Mode de règlement :', totalsX, totY);
@@ -379,7 +411,8 @@ export async function sendInvoiceViaWhatsApp(data: InvoiceData): Promise<{
       : `224${phone}`
     : '';
 
-  const accompagnementMessage = `Bonjour *${data.client.nom}*,\n\nVeuillez trouver ci-joint votre *facture officielle en format PDF* de chez *Sidibe Multi-Services* (${data.boutique.nom}).\n\n📄 *Facture N° :* ${data.numeroFacture}\n🔖 *Réf Vente :* ${data.referenceVente}\n📅 *Date :* ${new Date(data.dateFacture).toLocaleDateString('fr-FR')}\n *Total TTC :* ${formatGNF(data.total)}\n✅ *Montant réglé :* ${formatGNF(data.montantPaye)}${data.montantRestant > 0 ? `\n⚠️ *Reste à payer :* ${formatGNF(data.montantRestant)}` : ''}\n💳 *Mode :* ${data.modePaiement}\n\n🟠 *Paiement Orange Money :* Code Marchand 622 48 81 61 (*144*4*4#)\n\nMerci pour votre fidélité ! Pour toute question, contactez-nous au ${data.boutique.telephone || '+224 622 48 81 61'}.`;
+  const remiseFacture = getRemiseFacture(data);
+  const accompagnementMessage = `Bonjour *${data.client.nom}*,\n\nVeuillez trouver ci-joint votre *facture officielle en format PDF* de chez *Sidibe Multi-Services* (${data.boutique.nom}).\n\n📄 *Facture N° :* ${data.numeroFacture}\n🔖 *Réf Vente :* ${data.referenceVente}\n📅 *Date :* ${new Date(data.dateFacture).toLocaleDateString('fr-FR')}\n🧾 *Sous-total :* ${formatGNF(getSousTotalFacture(data))}\n${remiseFacture > 0 ? `🎁 *Remise accordée :* ${formatRemise(remiseFacture)}\n` : ''} *Total TTC net :* ${formatGNF(data.total)}\n✅ *Montant réglé :* ${formatGNF(data.montantPaye)}${data.montantRestant > 0 ? `\n⚠️ *Reste à payer :* ${formatGNF(data.montantRestant)}` : ''}\n💳 *Mode :* ${data.modePaiement}\n\n🟠 *Paiement Orange Money :* Code Marchand 622 48 81 61 (*144*4*4#)\n\nMerci pour votre fidélité ! Pour toute question, contactez-nous au ${data.boutique.telephone || '+224 622 48 81 61'}.`;
 
   const waUrl = formattedPhone
     ? `https://wa.me/${formattedPhone}?text=${encodeURIComponent(accompagnementMessage)}`
@@ -578,9 +611,19 @@ export function printInvoice(data: InvoiceData) {
     <div class="totals-area">
       <div class="totals-table">
         <div class="totals-row">
-          <span>Sous-total Net :</span>
-          <span>${formatGNF(data.total)}</span>
+          <span>Sous-total :</span>
+          <span>${formatGNF(getSousTotalFacture(data))}</span>
         </div>
+        ${
+          getRemiseFacture(data) > 0
+            ? `
+        <div class="totals-row" style="color: #059669; font-weight: 700;">
+          <span>Remise accordée :</span>
+          <span>${formatRemise(getRemiseFacture(data))}</span>
+        </div>
+        `
+            : ''
+        }
         <div class="totals-row">
           <span>Mode de paiement :</span>
           <span style="font-weight: 700;">${data.modePaiement}</span>
@@ -600,7 +643,7 @@ export function printInvoice(data: InvoiceData) {
             : ''
         }
         <div class="totals-row grand-total">
-          <span>Total TTC :</span>
+          <span>Total TTC net :</span>
           <span style="color: #d97706;">${formatGNF(data.total)}</span>
         </div>
       </div>
@@ -915,7 +958,8 @@ export function getWhatsAppInvoiceUrl(data: InvoiceData): string {
   const phone = (data.client.telephone || '').replace(/[^0-9]/g, '');
   const formattedPhone = phone.startsWith('224') ? phone : `224${phone}`;
 
-  const message = `Bonjour ${data.client.nom},\n\nVoici votre facture de chez *Sidibe Services* (${data.boutique.nom}) :\n\n📄 *Facture N° :* ${data.numeroFacture}\n🔖 *Réf Vente :* ${data.referenceVente}\n *Date :* ${new Date(data.dateFacture).toLocaleDateString('fr-FR')}\n\n*Articles commandés :*\n${data.lignes.map((l) => `• ${l.designation} (${l.varianteInfo || 'Standard'}) x${l.quantite} = ${formatGNF(l.totalLigne)}`).join('\n')}\n\n *Total :* ${formatGNF(data.total)}\n✅ *Montant réglé :* ${formatGNF(data.montantPaye)}${data.montantRestant > 0 ? `\n⚠️ *Reste à payer :* ${formatGNF(data.montantRestant)}` : ''}\n💳 *Mode :* ${data.modePaiement}\n\n🟠 *Paiement Orange Money :* Code Marchand 622 48 81 61\n\nMerci pour votre fidélité ! Pour toute question, contactez-nous au ${data.boutique.telephone || '+224 622 48 81 61'}.`;
+  const remiseFacture = getRemiseFacture(data);
+  const message = `Bonjour ${data.client.nom},\n\nVoici votre facture de chez *Sidibe Services* (${data.boutique.nom}) :\n\n📄 *Facture N° :* ${data.numeroFacture}\n🔖 *Réf Vente :* ${data.referenceVente}\n *Date :* ${new Date(data.dateFacture).toLocaleDateString('fr-FR')}\n\n*Articles commandés :*\n${data.lignes.map((l) => `• ${l.designation} (${l.varianteInfo || 'Standard'}) x${l.quantite} = ${formatGNF(l.totalLigne)}`).join('\n')}\n\n🧾 *Sous-total :* ${formatGNF(getSousTotalFacture(data))}\n${remiseFacture > 0 ? `🎁 *Remise accordée :* ${formatRemise(remiseFacture)}\n` : ''} *Total net :* ${formatGNF(data.total)}\n✅ *Montant réglé :* ${formatGNF(data.montantPaye)}${data.montantRestant > 0 ? `\n⚠️ *Reste à payer :* ${formatGNF(data.montantRestant)}` : ''}\n💳 *Mode :* ${data.modePaiement}\n\n🟠 *Paiement Orange Money :* Code Marchand 622 48 81 61\n\nMerci pour votre fidélité ! Pour toute question, contactez-nous au ${data.boutique.telephone || '+224 622 48 81 61'}.`;
 
   return `https://wa.me/${formattedPhone}?text=${encodeURIComponent(message)}`;
 }
@@ -926,7 +970,8 @@ export function getWhatsAppInvoiceUrl(data: InvoiceData): string {
 export function getEmailInvoiceUrl(data: InvoiceData): string {
   const email = data.client.email || '';
   const subject = `Facture ${data.numeroFacture} — Sidibe Services`;
-  const body = `Bonjour ${data.client.nom},\n\nVeuillez trouver ci-dessous le récapitulatif de votre achat auprès de Sidibe Services (${data.boutique.nom}) :\n\nNuméro de Facture : ${data.numeroFacture}\nDate : ${new Date(data.dateFacture).toLocaleDateString('fr-FR')}\nBoutique : ${data.boutique.nom} (${data.boutique.ville || 'Guinée'})\n\nDétail des articles :\n${data.lignes.map((l) => `- ${l.designation} (${l.varianteInfo || 'Standard'}) x${l.quantite} : ${formatGNF(l.totalLigne)}`).join('\n')}\n\nMontant Total : ${formatGNF(data.total)}\nMontant Payé : ${formatGNF(data.montantPaye)}\n${data.montantRestant > 0 ? `Reste Dû : ${formatGNF(data.montantRestant)}\n` : ''}Mode de paiement : ${data.modePaiement}\n\nCode Marchand Orange Money Guinée : 622 48 81 61\n\nCordialement,\nService Commercial Sidibe Services\n${data.boutique.telephone || '+224 622 48 81 61'}`;
+  const remiseFacture = getRemiseFacture(data);
+  const body = `Bonjour ${data.client.nom},\n\nVeuillez trouver ci-dessous le récapitulatif de votre achat auprès de Sidibe Services (${data.boutique.nom}) :\n\nNuméro de Facture : ${data.numeroFacture}\nDate : ${new Date(data.dateFacture).toLocaleDateString('fr-FR')}\nBoutique : ${data.boutique.nom} (${data.boutique.ville || 'Guinée'})\n\nDétail des articles :\n${data.lignes.map((l) => `- ${l.designation} (${l.varianteInfo || 'Standard'}) x${l.quantite} : ${formatGNF(l.totalLigne)}`).join('\n')}\n\nSous-total : ${formatGNF(getSousTotalFacture(data))}\n${remiseFacture > 0 ? `Remise accordée : ${formatRemise(remiseFacture)}\n` : ''}Montant Total net : ${formatGNF(data.total)}\nMontant Payé : ${formatGNF(data.montantPaye)}\n${data.montantRestant > 0 ? `Reste Dû : ${formatGNF(data.montantRestant)}\n` : ''}Mode de paiement : ${data.modePaiement}\n\nCode Marchand Orange Money Guinée : 622 48 81 61\n\nCordialement,\nService Commercial Sidibe Services\n${data.boutique.telephone || '+224 622 48 81 61'}`;
 
   return `mailto:${email}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
 }

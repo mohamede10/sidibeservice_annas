@@ -83,6 +83,7 @@ export async function POST(request: NextRequest) {
       const prix = parseFloat(String(item.prix || 0));
       totalCommande += qte * prix;
     }
+    totalCommande = Math.round(totalCommande);
 
     // Récupération d'un point de vente actif
     let pointVente = await prisma.pointDeVente.findFirst({
@@ -143,6 +144,8 @@ export async function POST(request: NextRequest) {
           nomClient: nomClient,
           telephoneClient: telephoneClient,
           total: totalCommande,
+          sousTotal: totalCommande,
+          remise: 0,
           montantPaye: 0,
           montantRestant: totalCommande,
           modePaiement: modePaiement,

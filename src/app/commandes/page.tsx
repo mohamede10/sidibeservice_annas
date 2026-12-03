@@ -54,6 +54,8 @@ interface Commande {
   nomClient?: string;
   telephoneClient?: string;
   total: number;
+  sousTotal?: number;
+  remise?: number;
   montantPaye: number;
   montantRestant: number;
   modePaiement: string;
@@ -208,6 +210,10 @@ export default function CommandesPage() {
 
   const handleDownloadPdf = (commande: Commande) => {
     const notes = parseNotes(commande.notes);
+    const remise = Math.max(0, Math.round(commande.remise || 0));
+    const sousTotal = Math.round(
+      (commande.sousTotal || 0) > 0 ? commande.sousTotal! : commande.total + remise
+    );
     const inv: InvoiceData = {
       numeroFacture: commande.factures?.[0]?.numeroFacture || `FAC-${commande.reference}`,
       referenceVente: commande.reference,
@@ -231,6 +237,8 @@ export default function CommandesPage() {
         prixUnitaire: l.prixUnitaire,
         totalLigne: l.totalLigne,
       })),
+      sousTotal,
+      remise,
       total: commande.total,
       montantPaye: commande.montantPaye,
       montantRestant: commande.montantRestant,
@@ -241,6 +249,10 @@ export default function CommandesPage() {
 
   const handleWhatsAppPdf = async (commande: Commande) => {
     const notes = parseNotes(commande.notes);
+    const remise = Math.max(0, Math.round(commande.remise || 0));
+    const sousTotal = Math.round(
+      (commande.sousTotal || 0) > 0 ? commande.sousTotal! : commande.total + remise
+    );
     const inv: InvoiceData = {
       numeroFacture: commande.factures?.[0]?.numeroFacture || `FAC-${commande.reference}`,
       referenceVente: commande.reference,
@@ -264,6 +276,8 @@ export default function CommandesPage() {
         prixUnitaire: l.prixUnitaire,
         totalLigne: l.totalLigne,
       })),
+      sousTotal,
+      remise,
       total: commande.total,
       montantPaye: commande.montantPaye,
       montantRestant: commande.montantRestant,

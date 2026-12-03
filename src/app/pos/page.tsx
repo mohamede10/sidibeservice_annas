@@ -119,6 +119,7 @@ export default function PosPage() {
   // Checkout Modal
   const [isCheckoutModalOpen, setIsCheckoutModalOpen] = useState(false);
   const [modePaiement, setModePaiement] = useState<string>('ESPECES');
+  const [remise, setRemise] = useState<string>('0');
   const [montantRecu, setMontantRecu] = useState<string>('');
   const [checkoutLoading, setCheckoutLoading] = useState(false);
 
@@ -126,6 +127,9 @@ export default function PosPage() {
   const [isReceiptModalOpen, setIsReceiptModalOpen] = useState(false);
   const [completedSale, setCompletedSale] = useState<{
     reference: string;
+    numeroFacture?: string;
+    sousTotal: number;
+    remise: number;
     total: number;
     montantPaye: number;
     montantRestant: number;
@@ -217,11 +221,13 @@ export default function PosPage() {
   );
 
   // Cart Calculations
-  const subtotal = cart.reduce((sum, item) => sum + item.prix * item.quantite, 0);
+  const subtotal = Math.round(cart.reduce((sum, item) => sum + item.prix * item.quantite, 0));
+  const remiseMontant = Math.min(Math.max(0, Math.round(parseFloat(remise) || 0)), subtotal);
+  const totalNet = Math.max(0, subtotal - remiseMontant);
   const totalItems = cart.reduce((sum, item) => sum + item.quantite, 0);
   const montantPayeNumerique = parseFloat(montantRecu) || 0;
-  const monnaieARendre = Math.max(0, montantPayeNumerique - subtotal);
-  const resteDu = Math.max(0, subtotal - montantPayeNumerique);
+  const monnaieARendre = Math.max(0, montantPayeNumerique - totalNet);
+  const resteDu = Math.max(0, totalNet - montantPayeNumerique);
 
   // Add item to cart
   const addToCart = (produit: Produit, variante?: Variante) => {
@@ -307,6 +313,8 @@ export default function PosPage() {
     setClientAdresse('');
     setClientEmail('');
     setOrangeMoneyRef('');
+    setRemise('0');
+    setMontantRecu('');
   };
 
   // Sélection d'un client dans la liste
@@ -329,7 +337,7 @@ export default function PosPage() {
     if (!clientNom && clientSearch) {
       setClientNom(clientSearch.trim());
     }
-    setMontantRecu(String(subtotal));
+    setMontantRecu(String(totalNet));
     setIsCheckoutModalOpen(true);
   };
 
@@ -365,6 +373,7 @@ export default function PosPage() {
           emailClient: emailFinal,
           modePaiement: modePaiement === 'ORANGE_MONEY' && orangeMoneyRef ? `ORANGE_MONEY (Réf: ${orangeMoneyRef})` : modePaiement,
           montantPaye: modePaiement === 'CREDIT' ? 0 : montantPayeNumerique,
+          remise: remiseMontant,
           pointVenteId: user?.pointVenteId || activePointVenteId || 1,
           vendeurId: user?.id,
           notes: orangeMoneyRef ? `Réf Orange Money: ${orangeMoneyRef}` : undefined,
@@ -388,15 +397,18 @@ export default function PosPage() {
 
         setCompletedSale({
           reference: json.vente.reference,
-          total: subtotal,
-          montantPaye: modePaiement === 'CREDIT' ? 0 : montantPayeNumerique,
-          montantRestant: modePaiement === 'CREDIT' ? subtotal : resteDu,
-          modePaiement,
+          numeroFacture: json.facture?.numeroFacture || `FAC-${String(json.vente.reference || '').replace(/^VTE-/, '')}`,
+          sousTotal: json.vente.sousTotal ?? subtotal,
+          remise: json.vente.remise ?? remiseMontant,
+          total: json.vente.total,
+          montantPaye: json.vente.montantPaye,
+          montantRestant: json.vente.montantRestant,
+          modePaiement: json.vente.modePaiement || modePaiement,
           nomClient: nomFinal,
           telephoneClient: telFinal,
           adresseClient: adrFinal,
           emailClient: emailFinal,
-          dateVente: new Date().toISOString(),
+          dateVente: json.vente.dateVente || new Date().toISOString(),
           boutiqueNom: bNom,
           boutiqueVille: bVille,
           boutiqueAdresse: bAdresse,
@@ -428,7 +440,7 @@ export default function PosPage() {
   const buildCompletedInvoice = (): InvoiceData | null => {
     if (!completedSale) return null;
     return {
-      numeroFacture: `FAC-${completedSale.reference.replace(/^VTE-/, '')}`,
+      numeroFacture: completedSale.numeroFacture || `FAC-${completedSale.reference.replace(/^VTE-/, '')}`,
       referenceVente: completedSale.reference,
       dateFacture: completedSale.dateVente,
       boutique: {
@@ -451,6 +463,8 @@ export default function PosPage() {
         prixUnitaire: l.prixUnitaire,
         totalLigne: l.totalLigne,
       })),
+      sousTotal: completedSale.sousTotal,
+      remise: completedSale.remise,
       total: completedSale.total,
       montantPaye: completedSale.montantPaye,
       montantRestant: completedSale.montantRestant,
@@ -748,9 +762,15 @@ export default function PosPage() {
               <span className="text-slate-400">Sous-total :</span>
               <span className="font-semibold text-slate-200">{formatCurrency(subtotal)}</span>
             </div>
+            {remiseMontant > 0 && (
+              <div className="flex items-center justify-between text-sm">
+                <span className="text-emerald-400">Remise accordée :</span>
+                <span className="font-semibold text-emerald-300">-{formatCurrency(remiseMontant)}</span>
+              </div>
+            )}
             <div className="flex items-center justify-between text-lg font-black">
               <span className="text-white">TOTAL À PAYER :</span>
-              <span className="text-amber-400">{formatCurrency(subtotal)}</span>
+              <span className="text-amber-400">{formatCurrency(totalNet)}</span>
             </div>
 
             <motion.button
@@ -775,7 +795,7 @@ export default function PosPage() {
         isOpen={isCheckoutModalOpen}
         onClose={() => setIsCheckoutModalOpen(false)}
         title="Validation & Règlement de la Vente"
-        subtitle={`Total de la commande : ${formatCurrency(subtotal)}`}
+        subtitle={`Net à payer : ${formatCurrency(totalNet)}`}
       >
         <div className="space-y-5">
           {/* Section Informations Client (Obligatoires) */}
@@ -847,6 +867,55 @@ export default function PosPage() {
             </div>
           </div>
 
+          {/* Remise */}
+          <div className="p-4 rounded-2xl bg-slate-900/90 border border-slate-800 space-y-3">
+            <div className="flex items-center justify-between gap-3">
+              <label className="text-xs font-semibold text-slate-300 uppercase tracking-wider">
+                Remise accordée (GNF)
+              </label>
+              <span className="text-[11px] text-slate-400">Optionnelle</span>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="sm:col-span-1">
+                <input
+                  type="number"
+                  min={0}
+                  max={subtotal}
+                  step={1}
+                  value={remise}
+                  onChange={(e) => {
+                    const valeur = e.target.value;
+                    if (valeur === '') {
+                      setRemise('');
+                      return;
+                    }
+                    const montant = Math.min(Math.max(0, Math.round(Number(valeur) || 0)), subtotal);
+                    setRemise(String(montant));
+                    if (modePaiement !== 'CREDIT') {
+                      setMontantRecu(String(Math.max(0, subtotal - montant)));
+                    }
+                  }}
+                  className="w-full px-3 py-2.5 rounded-xl bg-slate-800/90 border border-slate-700 text-white font-bold text-sm focus:outline-none focus:border-amber-400"
+                  placeholder="0"
+                />
+              </div>
+              <div className="sm:col-span-2 grid grid-cols-3 gap-2 text-xs">
+                <div className="rounded-xl bg-slate-800/70 border border-slate-700 px-3 py-2">
+                  <p className="text-slate-400">Sous-total</p>
+                  <p className="font-bold text-slate-200">{formatCurrency(subtotal)}</p>
+                </div>
+                <div className="rounded-xl bg-emerald-500/10 border border-emerald-500/20 px-3 py-2">
+                  <p className="text-emerald-400">Remise</p>
+                  <p className="font-bold text-emerald-300">-{formatCurrency(remiseMontant)}</p>
+                </div>
+                <div className="rounded-xl bg-amber-500/10 border border-amber-500/20 px-3 py-2">
+                  <p className="text-amber-400">Net à payer</p>
+                  <p className="font-bold text-amber-300">{formatCurrency(totalNet)}</p>
+                </div>
+              </div>
+            </div>
+          </div>
+
           {/* Payment Method Selector */}
           <div>
             <label className="text-xs font-semibold text-slate-300 uppercase tracking-wider block mb-2.5">
@@ -868,7 +937,7 @@ export default function PosPage() {
                     onClick={() => {
                       setModePaiement(m.id);
                       if (m.id === 'CREDIT') setMontantRecu('0');
-                      else setMontantRecu(String(subtotal));
+                      else setMontantRecu(String(totalNet));
                     }}
                     className={`p-3 rounded-2xl border text-left flex items-center gap-2.5 transition-all ${isSelected
                         ? 'border-amber-400 bg-amber-500/15 text-amber-300 shadow-md shadow-amber-500/10'
@@ -897,7 +966,7 @@ export default function PosPage() {
               </div>
               <p className="text-[11px] text-orange-300/80">
                 Faites composer au client le <strong>*144*4*4#</strong> ou <strong>#144#</strong>, saisissez le montant de{' '}
-                <strong className="text-white">{formatCurrency(subtotal)}</strong> et le numéro marchand{' '}
+                <strong className="text-white">{formatCurrency(totalNet)}</strong> et le numéro marchand{' '}
                 <strong className="text-white font-mono">622 48 81 61</strong>.
               </p>
               <div>
@@ -951,7 +1020,7 @@ export default function PosPage() {
             <div className="p-4 rounded-2xl bg-amber-500/10 border border-amber-500/30 text-amber-300 text-xs">
               <p className="font-bold">⚠️ Vente à crédit ou acompte partiel :</p>
               <p className="mt-0.5">
-                Le montant restant dû ({formatCurrency(modePaiement === 'CREDIT' ? subtotal : resteDu)}) sera automatiquement ajouté au solde de dette du client{' '}
+                Le montant restant dû ({formatCurrency(modePaiement === 'CREDIT' ? totalNet : resteDu)}) sera automatiquement ajouté au solde de dette du client{' '}
                 <span className="font-bold underline">{clientNom || selectedClient?.nom || clientSearch || 'Client sélectionné'}</span>.
               </p>
             </div>
@@ -1068,7 +1137,9 @@ export default function PosPage() {
                 }`}>
                   {(completedSale?.montantRestant || 0) <= 0 ? 'PAYÉE' : 'CRÉDIT / AVOIR'}
                 </span>
-                <p className="text-xs font-bold text-slate-900 mt-1">{completedSale?.reference}</p>
+                <p className="text-xs font-bold text-slate-900 mt-1">
+                  {completedSale?.numeroFacture || completedSale?.reference}
+                </p>
                 <p className="text-[10px] text-slate-500">
                   {completedSale?.dateVente ? new Date(completedSale.dateVente).toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : ''}
                 </p>
@@ -1079,7 +1150,9 @@ export default function PosPage() {
             <div className="text-xs space-y-1 text-slate-600">
               <div className="flex justify-between">
                 <span>Facture N° :</span>
-                <span className="font-bold text-slate-900">{completedSale?.reference}</span>
+                <span className="font-bold text-slate-900">
+                  {completedSale?.numeroFacture || completedSale?.reference}
+                </span>
               </div>
               <div className="flex justify-between">
                 <span>Date :</span>
@@ -1133,8 +1206,18 @@ export default function PosPage() {
 
             {/* Total summary */}
             <div className="space-y-1 text-xs pt-1">
+              <div className="flex justify-between text-slate-600">
+                <span>Sous-total :</span>
+                <span>{formatCurrency(completedSale?.sousTotal ?? 0)}</span>
+              </div>
+              {(completedSale?.remise ?? 0) > 0 && (
+                <div className="flex justify-between text-emerald-600 font-bold">
+                  <span>Remise accordée :</span>
+                  <span>-{formatCurrency(completedSale?.remise ?? 0)}</span>
+                </div>
+              )}
               <div className="flex justify-between text-sm font-black text-slate-900">
-                <span>TOTAL :</span>
+                <span>TOTAL NET :</span>
                 <span>{formatCurrency(completedSale?.total)}</span>
               </div>
               <div className="flex justify-between text-slate-600">

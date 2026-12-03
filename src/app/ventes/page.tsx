@@ -38,6 +38,8 @@ interface Vente {
   nomClient?: string;
   telephoneClient?: string;
   total: number;
+  sousTotal?: number;
+  remise?: number;
   montantPaye: number;
   montantRestant: number;
   modePaiement: string;
@@ -194,6 +196,10 @@ export default function VentesPage() {
     const bVille = vente.pointVente?.ville || 'Guinée';
     const bAdresse = vente.pointVente?.adresse || '';
     const bTel = vente.pointVente?.telephone || '+224 622 48 81 61';
+    const remise = Math.max(0, Math.round(vente.remise || 0));
+    const sousTotal = Math.round(
+      (vente.sousTotal || 0) > 0 ? vente.sousTotal! : vente.total + remise
+    );
 
     return {
       numeroFacture: numFacture,
@@ -230,6 +236,8 @@ export default function VentesPage() {
                 totalLigne: vente.total,
               },
             ],
+      sousTotal,
+      remise,
       total: vente.total,
       montantPaye: vente.montantPaye,
       montantRestant: vente.montantRestant,
@@ -249,6 +257,10 @@ export default function VentesPage() {
   };
 
   const totalMontantVentes = ventes.reduce((sum, v) => sum + v.total, 0);
+  const selectedRemise = Math.max(0, Math.round(selectedVente?.remise || 0));
+  const selectedSousTotal = Math.round(
+    (selectedVente?.sousTotal || 0) > 0 ? selectedVente!.sousTotal! : (selectedVente?.total || 0) + selectedRemise
+  );
 
   return (
     <div className="space-y-6">
@@ -538,8 +550,18 @@ export default function VentesPage() {
 
             {/* Totals */}
             <div className="pt-3 border-t border-slate-200 space-y-1.5 text-xs">
+              <div className="flex justify-between text-slate-600">
+                <span>Sous-total</span>
+                <span>{formatCurrency(selectedSousTotal)}</span>
+              </div>
+              {selectedRemise > 0 && (
+                <div className="flex justify-between font-bold text-emerald-600">
+                  <span>Remise accordée</span>
+                  <span>-{formatCurrency(selectedRemise)}</span>
+                </div>
+              )}
               <div className="flex justify-between font-black text-sm text-slate-900">
-                <span>TOTAL FACTURE</span>
+                <span>TOTAL FACTURE NET</span>
                 <span>{formatCurrency(selectedVente?.total || 0)}</span>
               </div>
               <div className="flex justify-between text-slate-600">

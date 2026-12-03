@@ -72,6 +72,10 @@ export async function POST(request: NextRequest) {
     const pvId = commande.pointVenteId;
     const pvNom = commande.pointVente?.nom || commande.pointVenteNom || `Boutique #${pvId}`;
     const numeroFacture = `FAC-CMD-${commande.reference.replace('CMD-', '')}`;
+    const remiseCommande = Math.max(0, Math.round(commande.remise || 0));
+    const sousTotalCommande = Math.round(
+      (commande.sousTotal || 0) > 0 ? commande.sousTotal : commande.total + remiseCommande
+    );
 
     const facture = await prisma.$transaction(async (tx) => {
       // 1. Marquer la vente comme validée / payée
@@ -163,6 +167,8 @@ export async function POST(request: NextRequest) {
           venteId: commande.id,
           pointDeVenteId: pvId,
           totalFacture: commande.total,
+          sousTotal: sousTotalCommande,
+          remise: remiseCommande,
           statut: 'PAYEE',
           lignes: {
             create: commande.lignes.map((l) => ({
@@ -220,6 +226,8 @@ export async function POST(request: NextRequest) {
           prixUnitaire: l.prixUnitaire,
           totalLigne: l.totalLigne,
         })),
+        sousTotal: sousTotalCommande,
+        remise: remiseCommande,
         total: commande.total,
         montantPaye: commande.total,
         montantRestant: 0,

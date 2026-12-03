@@ -260,6 +260,8 @@ model Vente {
   nomClient       String?  @map("nom_client")
   telephoneClient String?  @map("telephone_client")
   total           Float    @default(0.0)
+  sousTotal       Float    @default(0.0) @map("sous_total")
+  remise          Float    @default(0.0)
   montantPaye     Float    @default(0.0) @map("montant_paye")
   montantRestant  Float    @default(0.0) @map("montant_restant")
   modePaiement    String   @default("ESPECES") @map("mode_paiement") // ESPECES, ORANGE_MONEY, WAVE, CARTE, CREDIT
@@ -330,6 +332,8 @@ model Facture {
   utilisateurId  Int?     @map("utilisateur_id")
   dateFacture    DateTime @default(now()) @map("date_facture")
   totalFacture   Float    @default(0.0) @map("total_facture")
+  sousTotal      Float    @default(0.0) @map("sous_total")
+  remise         Float    @default(0.0)
   statut         String   @default("PAYEE")
   pdfUrl         String?  @map("pdf_url")
   createdAt      DateTime @default(now()) @map("created_at")

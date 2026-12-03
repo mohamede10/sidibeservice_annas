@@ -3,6 +3,30 @@ import prisma from '@/lib/prisma';
 import { notifyAdminLowStock } from '@/lib/sms';
 import { notifyAdminLowStockEmail } from '@/lib/email';
 
+interface CheckoutItem {
+  produitId?: number;
+  varianteId?: number;
+  nom: string;
+  taille?: string;
+  couleur?: string;
+  quantite: number | string;
+  prix: number | string;
+  coutAchat?: number | string;
+}
+
+interface LigneVente extends Omit<CheckoutItem, 'quantite' | 'prix' | 'coutAchat'> {
+  quantite: number;
+  prix: number;
+  coutAchat: number;
+  totalLigne: number;
+}
+
+/** Convertit un montant reçu du client en entier GNF, en ignorant les valeurs invalides. */
+function parseAmount(value: unknown): number {
+  const nombre = typeof value === 'number' ? value : parseFloat(String(value ?? 0));
+  return Number.isFinite(nombre) ? Math.round(nombre) : 0;
+}
+
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json();
@@ -15,6 +39,7 @@ export async function POST(request: NextRequest) {
       emailClient,
       modePaiement = 'ESPECES',
       montantPaye = 0,
+      remise: remiseSaisie = 0,
       notes = '',
       pointVenteId = 1,
       vendeurId,
@@ -24,13 +49,26 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ success: false, error: 'Le panier est vide' }, { status: 400 });
     }
 
-    // Calculer le total
-    let totalVente = 0;
-    for (const item of cartItems) {
-      totalVente += item.prix * item.quantite;
-    }
+    // Normaliser les lignes puis calculer les montants de façon autoritative côté serveur.
+    const lignesVente: LigneVente[] = (cartItems as CheckoutItem[]).map((item) => {
+      const quantite = Math.max(1, parseInt(String(item.quantite)) || 0);
+      const prix = Math.max(0, parseAmount(item.prix));
+      return {
+        ...item,
+        quantite,
+        prix,
+        coutAchat: Math.max(0, parseAmount(item.coutAchat)),
+        totalLigne: Math.round(prix * quantite),
+      };
+    });
 
-    const paye = parseFloat(String(montantPaye));
+    const sousTotal = lignesVente.reduce((sum, item) => sum + item.totalLigne, 0);
+
+    // La remise est un montant global en GNF : bornée entre 0 et le sous-total.
+    const remise = Math.min(Math.max(0, parseAmount(remiseSaisie)), sousTotal);
+    const totalVente = Math.max(0, sousTotal - remise);
+
+    const paye = Math.max(0, parseAmount(montantPaye));
     const restant = Math.max(0, totalVente - paye);
     const statutPaiement = restant <= 0 ? 'PAYE' : paye > 0 ? 'PARTIEL' : 'IMPAYE';
     const referenceVente = `VTE-${Date.now().toString().slice(-6)}`;
@@ -94,6 +132,8 @@ export async function POST(request: NextRequest) {
           data: {
             reference: referenceVente,
             total: totalVente,
+            sousTotal,
+            remise,
             montantPaye: paye,
             montantRestant: restant,
             modePaiement: modePaiement,
@@ -106,24 +146,15 @@ export async function POST(request: NextRequest) {
             pointVenteNom: pdv?.nom || `Boutique #${pvId}`,
             notes: notes || undefined,
             lignes: {
-              create: cartItems.map((item: {
-                produitId?: number;
-                varianteId?: number;
-                nom: string;
-                taille?: string;
-                couleur?: string;
-                quantite: number;
-                prix: number;
-                coutAchat?: number;
-              }) => ({
+              create: lignesVente.map((item) => ({
                 produitId: item.produitId,
                 varianteId: item.varianteId,
                 nomProduit: item.nom,
                 varianteInfo: `${item.taille || ''} ${item.couleur || ''}`.trim() || undefined,
                 quantite: item.quantite,
                 prixUnitaire: item.prix,
-                coutUnitaire: item.coutAchat || 0,
-                totalLigne: item.prix * item.quantite,
+                coutUnitaire: item.coutAchat,
+                totalLigne: item.totalLigne,
               })),
             },
           },
@@ -135,9 +166,9 @@ export async function POST(request: NextRequest) {
         });
 
         // 3. Récupérer en 2 requêtes groupées toutes les variantes et stocks boutique (ultra-rapide)
-        const validVarianteIds = cartItems
-          .map((item: { varianteId?: number }) => item.varianteId)
-          .filter((id: any): id is number => typeof id === 'number' && !isNaN(id));
+        const validVarianteIds = lignesVente
+          .map((item) => item.varianteId)
+          .filter((id): id is number => typeof id === 'number' && Number.isFinite(id));
 
         const [variantesDb, stockPointsDb] = await Promise.all([
           validVarianteIds.length > 0
@@ -160,7 +191,7 @@ export async function POST(request: NextRequest) {
         const stockPointMap = new Map(stockPointsDb.map((sp) => [sp.varianteId, sp]));
 
         // Préparer les mises à jour et les mouvements
-        const updatePromises: Promise<any>[] = [];
+        const updatePromises: Promise<unknown>[] = [];
         const mouvementsData: Array<{
           varianteId: number;
           pointDeVenteId: number;
@@ -172,7 +203,7 @@ export async function POST(request: NextRequest) {
           referenceDoc: string;
         }> = [];
 
-        for (const item of cartItems) {
+        for (const item of lignesVente) {
           if (!item.varianteId) continue;
           const v = varianteMap.get(item.varianteId);
           if (!v) continue;
@@ -257,14 +288,16 @@ export async function POST(request: NextRequest) {
             venteId: vente.id,
             pointDeVenteId: pvId,
             totalFacture: totalVente,
+            sousTotal,
+            remise,
             statut: statutPaiement === 'PAYE' ? 'PAYEE' : 'IMPAYEE',
             lignes: {
-              create: cartItems.map((item: { varianteId?: number; nom: string; quantite: number; prix: number }) => ({
+              create: lignesVente.map((item) => ({
                 varianteId: item.varianteId,
                 description: item.nom,
                 quantite: item.quantite,
                 prixUnitaire: item.prix,
-                totalLigne: item.prix * item.quantite,
+                totalLigne: item.totalLigne,
               })),
             },
           },
@@ -291,10 +324,13 @@ export async function POST(request: NextRequest) {
       pointDeVente: pdv,
       message: 'Vente validée avec succès',
     });
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error('Erreur Checkout POS:', error);
     return NextResponse.json(
-      { success: false, error: error?.message || 'Erreur lors du traitement de la vente' },
+      {
+        success: false,
+        error: error instanceof Error ? error.message : 'Erreur lors du traitement de la vente',
+      },
       { status: 500 }
     );
   }

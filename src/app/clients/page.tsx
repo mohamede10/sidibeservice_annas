@@ -36,6 +36,8 @@ interface VenteClient {
   reference: string;
   dateVente: string;
   total: number;
+  sousTotal?: number;
+  remise?: number;
   montantPaye: number;
   montantRestant: number;
   modePaiement: string;
@@ -178,6 +180,10 @@ export default function ClientsPage() {
       prixUnitaire: l.prixUnitaire,
       totalLigne: l.totalLigne,
     }));
+    const remise = Math.max(0, Math.round(vente.remise || 0));
+    const sousTotal = Math.round(
+      (vente.sousTotal || 0) > 0 ? vente.sousTotal! : vente.total + remise
+    );
 
     return {
       numeroFacture,
@@ -197,7 +203,9 @@ export default function ClientsPage() {
         email: client.email,
         ville: client.ville,
       },
-      lignes: lignes.length > 0 ? lignes : [{ designation: 'Achat divers', quantite: 1, prixUnitaire: vente.total, totalLigne: vente.total }],
+      lignes: lignes.length > 0 ? lignes : [{ designation: 'Achat divers', quantite: 1, prixUnitaire: sousTotal, totalLigne: sousTotal }],
+      sousTotal,
+      remise,
       total: vente.total,
       montantPaye: vente.montantPaye,
       montantRestant: vente.montantRestant,
@@ -512,6 +520,11 @@ export default function ClientsPage() {
                               <span className="text-base font-black text-white">
                                 {formatCurrency(vente.total)}
                               </span>
+                              {(vente.remise || 0) > 0 && (
+                                <span className="text-[10px] text-emerald-400 block">
+                                  Remise : -{formatCurrency(vente.remise || 0)}
+                                </span>
+                              )}
                             </div>
                             <div>
                               <span className="text-slate-400 block text-[10px]">Mode Paiement</span>
