@@ -328,6 +328,7 @@ model Facture {
   id             Int      @id @default(autoincrement())
   numeroFacture  String   @unique @map("numero_facture")
   venteId        Int?     @map("vente_id")
+  achatId        Int?     @unique @map("achat_id")
   pointDeVenteId Int      @map("point_de_vente_id")
   utilisateurId  Int?     @map("utilisateur_id")
   dateFacture    DateTime @default(now()) @map("date_facture")
@@ -339,6 +340,7 @@ model Facture {
   createdAt      DateTime @default(now()) @map("created_at")
 
   vente        Vente?         @relation(fields: [venteId], references: [id])
+  achat        Achat?         @relation(fields: [achatId], references: [id])
   pointDeVente PointDeVente   @relation(fields: [pointDeVenteId], references: [id])
   utilisateur  User?          @relation(fields: [utilisateurId], references: [id])
   lignes       FactureLigne[]
@@ -379,6 +381,7 @@ model Achat {
   utilisateur  User?          @relation(fields: [utilisateurId], references: [id])
   pointDeVente PointDeVente?  @relation(fields: [pointDeVenteId], references: [id])
   lignes       AchatLigne[]
+  facture      Facture?
 
   @@map("achats")
 }

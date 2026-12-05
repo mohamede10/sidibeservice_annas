@@ -242,3 +242,132 @@ export async function POST(request: NextRequest) {
     );
   }
 }
+
+// DELETE - Supprimer définitivement une commande en ligne
+export async function DELETE(request: NextRequest) {
+  try {
+    const { searchParams } = new URL(request.url);
+    const idParam = searchParams.get('id');
+    let id = idParam ? parseInt(idParam) : null;
+
+    if (!id) {
+      try {
+        const body = await request.json();
+        if (body?.id) id = parseInt(String(body.id));
+      } catch {
+        // ignore
+      }
+    }
+
+    if (!id || isNaN(id)) {
+      return NextResponse.json({ success: false, error: 'ID de la commande requis' }, { status: 400 });
+    }
+
+    const commandeId = id;
+
+    const commande = await prisma.vente.findUnique({
+      where: { id: commandeId },
+      include: {
+        lignes: {
+          include: {
+            variante: { include: { produit: true } },
+          },
+        },
+        factures: {
+          include: { lignes: true },
+        },
+      },
+    });
+
+    if (!commande) {
+      return NextResponse.json({ success: false, error: 'Commande introuvable' }, { status: 404 });
+    }
+
+    if (commande.typeVente !== 'COMMANDE_EN_LIGNE') {
+      return NextResponse.json(
+        { success: false, error: 'Cet enregistrement n\'est pas une commande en ligne' },
+        { status: 400 }
+      );
+    }
+
+    // Une commande validée (PAYE) a déjà décrémenté le stock : il faut le restaurer.
+    const stockADecrementer = commande.statutPaiement === 'PAYE';
+
+    await prisma.$transaction(async (tx) => {
+      if (stockADecrementer) {
+        for (const ligne of commande.lignes) {
+          if (!ligne.varianteId || ligne.quantite <= 0) continue;
+          if (!ligne.variante?.produit?.actif) continue;
+
+          const stockPoint = await tx.stockParPoint.findUnique({
+            where: {
+              varianteId_pointDeVenteId: {
+                varianteId: ligne.varianteId,
+                pointDeVenteId: commande.pointVenteId,
+              },
+            },
+          });
+
+          if (stockPoint) {
+            await tx.stockParPoint.update({
+              where: { id: stockPoint.id },
+              data: { quantite: { increment: ligne.quantite } },
+            });
+          } else {
+            await tx.stockParPoint.create({
+              data: {
+                varianteId: ligne.varianteId,
+                pointDeVenteId: commande.pointVenteId,
+                quantite: ligne.quantite,
+              },
+            });
+          }
+
+          await tx.produitVariante.update({
+            where: { id: ligne.varianteId },
+            data: { quantiteStock: { increment: ligne.quantite } },
+          });
+        }
+
+        await tx.stockMouvement.deleteMany({
+          where: { referenceDoc: commande.reference },
+        });
+      }
+
+      await tx.paiementDette.deleteMany({
+        where: { venteId: commandeId },
+      });
+
+      const factureIds = commande.factures.map((f) => f.id);
+      if (factureIds.length > 0) {
+        await tx.factureLigne.deleteMany({
+          where: { factureId: { in: factureIds } },
+        });
+        await tx.facture.deleteMany({
+          where: { id: { in: factureIds } },
+        });
+      }
+
+      await tx.venteLigne.deleteMany({
+        where: { venteId: commandeId },
+      });
+      await tx.vente.delete({
+        where: { id: commandeId },
+      });
+    }, {
+      maxWait: 20000,
+      timeout: 45000,
+    });
+
+    return NextResponse.json({
+      success: true,
+      message: `La commande ${commande.reference} a été supprimée définitivement.${stockADecrementer ? ' Le stock a été restauré.' : ' Le stock n\'a pas été modifié.'}`,
+    });
+  } catch (error: unknown) {
+    console.error('Erreur DELETE commande:', error);
+    return NextResponse.json(
+      { success: false, error: 'Erreur lors de la suppression de la commande' },
+      { status: 500 }
+    );
+  }
+}

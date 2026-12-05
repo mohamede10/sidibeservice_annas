@@ -22,6 +22,8 @@ import {
   Calendar,
   X,
   ExternalLink,
+  Trash2,
+  AlertTriangle,
 } from 'lucide-react';
 import { formatCurrency, formatDate } from '@/lib/utils';
 import { downloadCsv, stampFilename } from '@/lib/exportCsv';
@@ -88,7 +90,7 @@ interface Client {
 }
 
 export default function ClientsPage() {
-  const { user, isAdmin, activePointVenteId } = useAuth();
+  const { user, isAdmin, isGerant, activePointVenteId } = useAuth();
   const { showSuccess, showError, showWarning } = useToast();
   const [clients, setClients] = useState<Client[]>([]);
   const [loading, setLoading] = useState(true);
@@ -97,6 +99,11 @@ export default function ClientsPage() {
 
   // Modal Historique et Factures du client
   const [selectedClientForHistory, setSelectedClientForHistory] = useState<Client | null>(null);
+
+  // Suppression d'un client
+  const [clientToDelete, setClientToDelete] = useState<Client | null>(null);
+  const [deletingClient, setDeletingClient] = useState(false);
+  const canManageClients = isAdmin || isGerant;
 
   // Add Client Modal
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
@@ -164,6 +171,31 @@ export default function ClientsPage() {
       showError('Erreur réseau lors de la création', 'Erreur réseau');
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const handleDeleteClient = async () => {
+    if (!clientToDelete) return;
+    try {
+      setDeletingClient(true);
+      const res = await fetch(`/api/clients?id=${clientToDelete.id}`, { method: 'DELETE' });
+      const json = await res.json();
+
+      if (json.success) {
+        showSuccess(json.message || 'Le client a été supprimé.', 'Client supprimé');
+        if (selectedClientForHistory?.id === clientToDelete.id) {
+          setSelectedClientForHistory(null);
+        }
+        setClientToDelete(null);
+        fetchClients();
+      } else {
+        showError(json.error || 'Erreur lors de la suppression', 'Erreur client');
+      }
+    } catch (err) {
+      console.error(err);
+      showError('Erreur réseau lors de la suppression', 'Erreur réseau');
+    } finally {
+      setDeletingClient(false);
     }
   };
 
@@ -392,11 +424,20 @@ export default function ClientsPage() {
                 <div className="mt-4 pt-3 border-t border-slate-800 flex gap-2">
                   <button
                     onClick={() => setSelectedClientForHistory(c)}
-                    className="w-full py-2.5 px-3 rounded-xl bg-amber-500/15 border border-amber-500/30 hover:bg-amber-500/25 text-amber-300 font-bold text-xs flex items-center justify-center gap-2 transition-all shadow-sm"
+                    className="flex-1 py-2.5 px-3 rounded-xl bg-amber-500/15 border border-amber-500/30 hover:bg-amber-500/25 text-amber-300 font-bold text-xs flex items-center justify-center gap-2 transition-all shadow-sm"
                   >
                     <FileText className="w-3.5 h-3.5 text-amber-400" />
                     <span>Factures &amp; Historique ({nbAchats})</span>
                   </button>
+                  {canManageClients && (
+                    <button
+                      onClick={() => setClientToDelete(c)}
+                      title="Supprimer ce client"
+                      className="p-2.5 rounded-xl bg-rose-500/10 border border-rose-500/30 hover:bg-rose-500/20 text-rose-400 transition-all"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  )}
                 </div>
               </motion.div>
             );
@@ -586,12 +627,81 @@ export default function ClientsPage() {
               </div>
 
               {/* Bas de Modal */}
-              <div className="pt-4 border-t border-slate-800 flex justify-end">
+              <div className="pt-4 border-t border-slate-800 flex items-center justify-between gap-3">
+                {canManageClients ? (
+                  <button
+                    onClick={() => setClientToDelete(selectedClientForHistory)}
+                    className="px-4 py-2.5 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-400 text-xs font-bold hover:bg-rose-500/20 flex items-center gap-2 transition-colors"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    Supprimer ce client
+                  </button>
+                ) : (
+                  <span />
+                )}
                 <button
                   onClick={() => setSelectedClientForHistory(null)}
                   className="px-5 py-2.5 rounded-xl bg-slate-800 text-slate-300 text-xs font-semibold hover:bg-slate-700"
                 >
                   Fermer
+                </button>
+              </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
+
+      {/* MODAL CONFIRMATION SUPPRESSION CLIENT */}
+      <AnimatePresence>
+        {clientToDelete && (
+          <div className="fixed inset-0 z-[60] flex items-center justify-center p-4">
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              onClick={() => !deletingClient && setClientToDelete(null)}
+              className="absolute inset-0 bg-black/80 backdrop-blur-sm"
+            />
+            <motion.div
+              initial={{ opacity: 0, scale: 0.9, y: 20 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.9, y: 20 }}
+              className="relative z-10 w-full max-w-md bg-[#0b101c] rounded-3xl border border-rose-500/30 p-6 shadow-2xl space-y-5 text-white"
+            >
+              <div className="flex items-center gap-3 p-4 rounded-2xl bg-rose-500/10 border border-rose-500/30">
+                <AlertTriangle className="w-6 h-6 text-rose-400 flex-shrink-0" />
+                <div>
+                  <p className="text-sm font-black text-white">Supprimer le client</p>
+                  <p className="text-xs text-slate-400 font-mono mt-0.5">
+                    {clientToDelete.nom} · {clientToDelete.codeClient || `CLI-${clientToDelete.id}`}
+                  </p>
+                </div>
+              </div>
+
+              <div className="text-sm text-slate-300 space-y-2">
+                <p>Cette action est <strong className="text-rose-400">définitive</strong>.</p>
+                <ul className="space-y-1.5 text-xs text-slate-400 list-disc list-inside">
+                  <li>Le client sera retiré du répertoire.</li>
+                  <li>Ses ventes et factures passées seront conservées, mais dissociées du client.</li>
+                  <li>La suppression est refusée si le client a encore une dette en cours.</li>
+                </ul>
+              </div>
+
+              <div className="flex items-center justify-end gap-3 pt-2 border-t border-slate-800">
+                <button
+                  disabled={deletingClient}
+                  onClick={() => setClientToDelete(null)}
+                  className="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold disabled:opacity-50"
+                >
+                  Annuler
+                </button>
+                <button
+                  disabled={deletingClient}
+                  onClick={handleDeleteClient}
+                  className="px-5 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-black flex items-center gap-2 shadow-lg shadow-rose-600/25 transition-all disabled:opacity-50"
+                >
+                  <Trash2 className="w-4 h-4" />
+                  {deletingClient ? 'Suppression...' : 'Supprimer définitivement'}
                 </button>
               </div>
             </motion.div>

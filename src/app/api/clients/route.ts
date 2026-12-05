@@ -58,6 +58,83 @@ export async function GET(request: NextRequest) {
   }
 }
 
+export async function DELETE(request: NextRequest) {
+  try {
+    const { searchParams } = new URL(request.url);
+    const idParam = searchParams.get('id');
+    let id = idParam ? parseInt(idParam) : null;
+
+    if (!id) {
+      try {
+        const body = await request.json();
+        if (body?.id) id = parseInt(String(body.id));
+      } catch {
+        // ignore
+      }
+    }
+
+    if (!id || isNaN(id)) {
+      return NextResponse.json({ success: false, error: 'ID du client requis' }, { status: 400 });
+    }
+
+    const clientId = id;
+
+    const client = await prisma.client.findUnique({
+      where: { id: clientId },
+      select: {
+        id: true,
+        nom: true,
+        soldeDette: true,
+        _count: { select: { ventes: true, paiements: true } },
+      },
+    });
+
+    if (!client) {
+      return NextResponse.json({ success: false, error: 'Client introuvable' }, { status: 404 });
+    }
+
+    // Sécurité financière : on empêche la suppression d'un client qui doit encore de l'argent.
+    if (client.soldeDette > 0.01) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: `Ce client a une dette en cours de ${client.soldeDette.toFixed(0)} GNF. Réglez-la avant de le supprimer.`,
+          soldeDette: client.soldeDette,
+        },
+        { status: 400 }
+      );
+    }
+
+    await prisma.$transaction(async (tx) => {
+      // Conserver l'historique comptable : on détache les ventes du client au lieu de les supprimer.
+      await tx.vente.updateMany({
+        where: { clientId },
+        data: { clientId: null },
+      });
+
+      // Les paiements de dette liés au client peuvent être supprimés (ils ne sont plus rattachables).
+      await tx.paiementDette.deleteMany({
+        where: { clientId },
+      });
+
+      await tx.client.delete({
+        where: { id: clientId },
+      });
+    }, {
+      maxWait: 20000,
+      timeout: 45000,
+    });
+
+    return NextResponse.json({
+      success: true,
+      message: `Le client ${client.nom} a été supprimé. Ses ${client._count.ventes} vente(s) et factures sont conservées dans l'historique.`,
+    });
+  } catch (error) {
+    console.error('Erreur API Clients DELETE:', error);
+    return NextResponse.json({ success: false, error: 'Erreur lors de la suppression du client' }, { status: 500 });
+  }
+}
+
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json();

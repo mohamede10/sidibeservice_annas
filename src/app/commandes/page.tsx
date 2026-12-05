@@ -20,6 +20,7 @@ import {
   Store,
   Tag,
   Filter,
+  Trash2,
 } from 'lucide-react';
 import { formatCurrency, formatDate } from '@/lib/utils';
 import AnimatedModal from '@/components/AnimatedModal';
@@ -135,6 +136,10 @@ export default function CommandesPage() {
   const [actionConfirm, setActionConfirm] = useState<{ commande: Commande; action: 'VALIDER' | 'ANNULER' } | null>(null);
   const [processing, setProcessing] = useState(false);
 
+  // Suppression définitive d'une commande
+  const [commandeToDelete, setCommandeToDelete] = useState<Commande | null>(null);
+  const [deletingCommande, setDeletingCommande] = useState(false);
+
   const canManage = isAdmin || isGerant;
   const isVendeurOrRestricted = !isAdmin && !!(user?.pointVenteId || activePointVenteId);
   const targetPdvId = isVendeurOrRestricted ? (user?.pointVenteId || activePointVenteId) : null;
@@ -205,6 +210,30 @@ export default function CommandesPage() {
       showError('Erreur réseau lors du traitement', 'Erreur réseau');
     } finally {
       setProcessing(false);
+    }
+  };
+
+  const handleDeleteCommande = async () => {
+    if (!commandeToDelete) return;
+    try {
+      setDeletingCommande(true);
+      const res = await fetch(`/api/boutique/commande?id=${commandeToDelete.id}`, { method: 'DELETE' });
+      const data = await res.json();
+
+      if (data.success) {
+        showSuccess(data.message || 'La commande a été supprimée.', 'Commande supprimée');
+        if (selectedCommande?.id === commandeToDelete.id) {
+          setSelectedCommande(null);
+        }
+        setCommandeToDelete(null);
+        fetchCommandes();
+      } else {
+        showError(data.error || 'Erreur lors de la suppression', 'Erreur');
+      }
+    } catch {
+      showError('Erreur réseau lors de la suppression', 'Erreur réseau');
+    } finally {
+      setDeletingCommande(false);
     }
   };
 
@@ -434,7 +463,7 @@ export default function CommandesPage() {
                         </span>
                       </td>
                       <td className="px-5 py-4 text-right">
-                        <div className="flex items-center justify-end gap-2">
+                        <div className="flex flex-wrap items-center justify-end gap-2">
                           <button
                             onClick={() => setSelectedCommande(cmd)}
                             className="p-2 rounded-xl bg-slate-900 border border-slate-700 text-slate-300 hover:text-sky-400 hover:border-sky-400 transition-all inline-flex items-center gap-1.5 text-xs font-bold"
@@ -462,6 +491,16 @@ export default function CommandesPage() {
                                 <span>Refuser</span>
                               </button>
                             </>
+                          )}
+                          {canManage && (
+                            <button
+                              onClick={() => setCommandeToDelete(cmd)}
+                              className="p-2 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-400 hover:bg-rose-500/20 transition-all inline-flex items-center gap-1.5 text-xs font-bold"
+                              title="Supprimer définitivement cette commande"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                              <span>Supprimer</span>
+                            </button>
                           )}
                         </div>
                       </td>
@@ -638,6 +677,16 @@ export default function CommandesPage() {
                   </>
                 )}
 
+                {canManage && (
+                  <button
+                    onClick={() => setCommandeToDelete(selectedCommande)}
+                    className="px-4 py-2 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-400 hover:bg-rose-500/20 text-xs font-bold flex items-center gap-2 transition-colors"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                    Supprimer
+                  </button>
+                )}
+
                 <button
                   onClick={() => setSelectedCommande(null)}
                   className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold"
@@ -731,6 +780,68 @@ export default function CommandesPage() {
                     : actionConfirm.action === 'VALIDER'
                     ? 'Confirmer la Validation'
                     : 'Confirmer l\'Annulation'}
+                </button>
+              </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
+
+      {/* MODAL CONFIRMATION SUPPRESSION COMMANDE */}
+      <AnimatePresence>
+        {commandeToDelete && (
+          <div className="fixed inset-0 z-[70] flex items-center justify-center p-4">
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              onClick={() => !deletingCommande && setCommandeToDelete(null)}
+              className="absolute inset-0 bg-slate-950/80 backdrop-blur-sm"
+            />
+            <motion.div
+              initial={{ opacity: 0, scale: 0.9, y: 20 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.9, y: 20 }}
+              className="relative z-10 w-full max-w-md bg-slate-900 rounded-3xl border border-rose-500/30 p-6 shadow-2xl space-y-5"
+            >
+              <div className="flex items-center gap-3 p-4 rounded-2xl bg-rose-500/10 border border-rose-500/30">
+                <AlertTriangle className="w-6 h-6 text-rose-400 flex-shrink-0" />
+                <div>
+                  <p className="text-sm font-black text-white">Supprimer la commande</p>
+                  <p className="text-xs text-slate-400 font-mono mt-0.5">{commandeToDelete.reference}</p>
+                </div>
+              </div>
+
+              <div className="text-sm text-slate-300 space-y-2">
+                <p>Cette action est <strong className="text-rose-400">définitive</strong>.</p>
+                <ul className="space-y-1.5 text-xs text-slate-400 list-disc list-inside">
+                  <li>La commande, ses articles et sa facture éventuelle seront supprimés.</li>
+                  {commandeToDelete.statutPaiement === 'PAYE' ? (
+                    <li className="text-amber-300">
+                      Cette commande validée avait décrémenté le stock : il sera automatiquement restauré.
+                    </li>
+                  ) : (
+                    <li>Le stock n&apos;a pas été modifié pour cette commande.</li>
+                  )}
+                  <li>Client : <strong className="text-white">{commandeToDelete.nomClient || commandeToDelete.client?.nom || 'Inconnu'}</strong> — Total : <strong className="text-amber-400">{formatCurrency(commandeToDelete.total)}</strong></li>
+                </ul>
+              </div>
+
+              <div className="flex items-center justify-end gap-3 pt-2 border-t border-slate-800">
+                <button
+                  disabled={deletingCommande}
+                  onClick={() => setCommandeToDelete(null)}
+                  className="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold disabled:opacity-50"
+                >
+                  Annuler
+                </button>
+                <button
+                  disabled={deletingCommande}
+                  onClick={handleDeleteCommande}
+                  className="px-5 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-black flex items-center gap-2 shadow-lg shadow-rose-600/25 transition-all disabled:opacity-50"
+                >
+                  <Trash2 className="w-4 h-4" />
+                  {deletingCommande ? 'Suppression...' : 'Supprimer définitivement'}
                 </button>
               </div>
             </motion.div>

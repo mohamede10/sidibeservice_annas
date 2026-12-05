@@ -20,10 +20,19 @@ import {
   MapPin,
   DollarSign,
   X,
+  FileText,
+  Download,
+  Printer,
+  AlertTriangle,
 } from 'lucide-react';
 import { formatCurrency } from '@/lib/utils';
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/contexts/ToastContext';
+import {
+  downloadPurchaseInvoicePdf,
+  printPurchaseInvoicePdf,
+  type PurchaseInvoiceData,
+} from '@/lib/purchaseInvoicePdf';
 
 interface PointDeVente {
   id: number;
@@ -69,6 +78,24 @@ interface AchatLigne {
   };
 }
 
+interface FactureAchatLigne {
+  id: number;
+  description?: string;
+  quantite: number;
+  prixUnitaire: number;
+  totalLigne: number;
+}
+
+interface FactureAchat {
+  id: number;
+  numeroFacture: string;
+  dateFacture: string;
+  totalFacture: number;
+  sousTotal: number;
+  statut: string;
+  lignes?: FactureAchatLigne[];
+}
+
 interface Achat {
   id: number;
   reference?: string;
@@ -80,6 +107,7 @@ interface Achat {
   statut: string;
   pointDeVente?: PointDeVente;
   utilisateur?: { id: number; nom: string };
+  facture?: FactureAchat | null;
   lignes: AchatLigne[];
 }
 
@@ -104,6 +132,10 @@ export default function AchatsPage() {
   const [searchTerm, setSearchTerm] = useState('');
   const [filterPointVente, setFilterPointVente] = useState('');
   const [expandedId, setExpandedId] = useState<number | null>(null);
+
+  // Suppression d'un achat / facture fournisseur
+  const [achatToDelete, setAchatToDelete] = useState<Achat | null>(null);
+  const [deletingAchat, setDeletingAchat] = useState(false);
 
   // New achat modal
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -342,7 +374,11 @@ export default function AchatsPage() {
           })),
         }),
       });
-      let json: { success?: boolean; error?: string } = {};
+      let json: {
+        success?: boolean;
+        error?: string;
+        facture?: { numeroFacture?: string };
+      } = {};
       try {
         json = await res.json();
       } catch {
@@ -352,7 +388,10 @@ export default function AchatsPage() {
         setIsModalOpen(false);
         resetForm();
         fetchData();
-        showSuccess('L\'achat a été enregistré et le stock mis à jour.', 'Achat créé');
+        showSuccess(
+          `L'achat a été enregistré${json.facture?.numeroFacture ? ` avec la facture ${json.facture.numeroFacture}` : ''} et le stock mis à jour.`,
+          'Achat créé'
+        );
       } else {
         showError(json.error || 'Erreur lors de l\'enregistrement', 'Erreur achat');
       }
@@ -383,6 +422,103 @@ export default function AchatsPage() {
   const filteredProduits = produits.filter((p) =>
     p.nom.toLowerCase().includes(produitSearch.toLowerCase())
   );
+
+  const buildPurchaseInvoiceData = (achat: Achat): PurchaseInvoiceData | null => {
+    if (!achat.facture) return null;
+
+    const factureLignes = (achat.facture.lignes || []).filter(
+      (l) => (l.description || '').toLowerCase() !== 'frais de transport'
+    );
+    const transportLine = (achat.facture.lignes || []).find(
+      (l) => (l.description || '').toLowerCase() === 'frais de transport'
+    );
+
+    const lignes =
+      factureLignes.length > 0
+        ? factureLignes.map((l) => ({
+            designation: l.description || 'Article',
+            quantite: l.quantite,
+            prixUnitaire: l.prixUnitaire,
+            totalLigne: l.totalLigne,
+          }))
+        : achat.lignes.map((l) => ({
+            designation: l.variante?.produit?.nom || l.produitNom || 'Article',
+            quantite: l.quantite,
+            prixUnitaire: l.prixUnitaire,
+            totalLigne: l.totalLigne,
+          }));
+
+    const sousTotal =
+      factureLignes.length > 0
+        ? factureLignes.reduce((sum, l) => sum + l.totalLigne, 0)
+        : lignes.reduce((sum, l) => sum + l.totalLigne, 0);
+    const fraisTransport =
+      transportLine?.totalLigne ??
+      Math.max(0, Math.round(achat.totalAchat - achat.lignes.reduce((sum, l) => sum + l.totalLigne, 0)));
+
+    return {
+      numeroFacture: achat.facture.numeroFacture,
+      referenceAchat: achat.reference || `ACH-${achat.id}`,
+      dateFacture: achat.facture.dateFacture,
+      boutique: {
+        nom: achat.pointDeVente?.nom || 'Sidibe Services',
+        ville: achat.pointDeVente?.ville,
+        codeBoutique: achat.pointDeVente?.codeBoutique,
+      },
+      fournisseur: {
+        nom: achat.fournisseurNom || 'Fournisseur comptant',
+        telephone: achat.telephone,
+        adresse: achat.adresse,
+      },
+      lignes,
+      sousTotal,
+      fraisTransport,
+      total: sousTotal + fraisTransport,
+      statut: achat.statut,
+      acheteurNom: achat.utilisateur?.nom,
+    };
+  };
+
+  const handleDownloadFacture = (achat: Achat) => {
+    const invoice = buildPurchaseInvoiceData(achat);
+    if (!invoice) {
+      showWarning('La facture de cet achat n\'est pas disponible.', 'Facture indisponible');
+      return;
+    }
+    downloadPurchaseInvoicePdf(invoice);
+  };
+
+  const handlePrintFacture = (achat: Achat) => {
+    const invoice = buildPurchaseInvoiceData(achat);
+    if (!invoice) {
+      showWarning('La facture de cet achat n\'est pas disponible.', 'Facture indisponible');
+      return;
+    }
+    printPurchaseInvoicePdf(invoice);
+  };
+
+  const handleDeleteAchat = async () => {
+    if (!achatToDelete) return;
+    try {
+      setDeletingAchat(true);
+      const res = await fetch(`/api/achats?id=${achatToDelete.id}`, { method: 'DELETE' });
+      const json = await res.json();
+
+      if (json.success) {
+        showSuccess(json.message || 'L\'achat et sa facture ont été supprimés.', 'Achat supprimé');
+        setAchatToDelete(null);
+        setExpandedId(null);
+        fetchData();
+      } else {
+        showError(json.error || 'Erreur lors de la suppression', 'Erreur achat');
+      }
+    } catch (err) {
+      console.error(err);
+      showError('Erreur réseau lors de la suppression', 'Erreur réseau');
+    } finally {
+      setDeletingAchat(false);
+    }
+  };
 
   // Accès strictement réservé à l'Admin et aux Gérants
   if (user && !isAdmin && !isGerant) {
@@ -524,6 +660,12 @@ export default function AchatsPage() {
                       <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
                         {a.statut}
                       </span>
+                      {a.facture && (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-sky-500/15 text-sky-300 border border-sky-500/30">
+                          <FileText className="w-3 h-3" />
+                          {a.facture.numeroFacture}
+                        </span>
+                      )}
                     </div>
                     <div className="flex items-center gap-2 text-xs text-slate-300 mt-1 flex-wrap">
                       {a.fournisseurNom && (
@@ -625,6 +767,59 @@ export default function AchatsPage() {
                         </tfoot>
                       </table>
                     </div>
+
+                    {/* Facture fournisseur générée automatiquement */}
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3 rounded-xl bg-sky-500/5 border border-sky-500/25">
+                      <div className="flex items-start gap-2.5">
+                        <div className="p-2 rounded-lg bg-sky-500/15 text-sky-300 border border-sky-500/25">
+                          <FileText className="w-4 h-4" />
+                        </div>
+                        <div>
+                          <p className="text-xs font-bold text-sky-300">
+                            {a.facture
+                              ? `Facture fournisseur ${a.facture.numeroFacture}`
+                              : 'Facture fournisseur non disponible'}
+                          </p>
+                          <p className="text-[11px] text-slate-400 mt-0.5">
+                            {a.facture
+                              ? `Enregistrée le ${new Date(a.facture.dateFacture).toLocaleDateString('fr-FR')} • Téléchargeable et imprimable en PDF`
+                              : 'Cet achat a été enregistré avant la génération automatique des factures fournisseur.'}
+                          </p>
+                        </div>
+                      </div>
+                      {a.facture && (
+                        <div className="flex items-center gap-2 flex-shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => handleDownloadFacture(a)}
+                            className="px-3 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 text-xs font-black flex items-center gap-1.5 transition-colors"
+                          >
+                            <Download className="w-3.5 h-3.5" />
+                            Télécharger PDF
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handlePrintFacture(a)}
+                            className="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold flex items-center gap-1.5 transition-colors border border-slate-700"
+                          >
+                            <Printer className="w-3.5 h-3.5" />
+                            Imprimer
+                          </button>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Zone dangereuse : suppression de l'achat et de sa facture */}
+                    <div className="flex justify-end pt-1">
+                      <button
+                        type="button"
+                        onClick={() => setAchatToDelete(a)}
+                        className="px-3 py-2 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-400 hover:bg-rose-500/20 text-xs font-bold flex items-center gap-1.5 transition-colors"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        Supprimer l&apos;achat et sa facture
+                      </button>
+                    </div>
                   </motion.div>
                 )}
               </AnimatePresence>
@@ -632,6 +827,66 @@ export default function AchatsPage() {
           ))
         )}
       </div>
+
+      {/* MODAL CONFIRMATION SUPPRESSION ACHAT */}
+      <AnimatePresence>
+        {achatToDelete && (
+          <div className="fixed inset-0 z-[60] flex items-center justify-center p-4">
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              onClick={() => !deletingAchat && setAchatToDelete(null)}
+              className="absolute inset-0 bg-black/80 backdrop-blur-sm"
+            />
+            <motion.div
+              initial={{ opacity: 0, scale: 0.9, y: 20 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.9, y: 20 }}
+              className="relative z-10 w-full max-w-md bg-slate-900 rounded-3xl border border-rose-500/30 p-6 shadow-2xl space-y-5"
+            >
+              <div className="flex items-center gap-3 p-4 rounded-2xl bg-rose-500/10 border border-rose-500/30">
+                <AlertTriangle className="w-6 h-6 text-rose-400 flex-shrink-0" />
+                <div>
+                  <p className="text-sm font-black text-white">Supprimer l&apos;achat fournisseur</p>
+                  <p className="text-xs text-slate-400 font-mono mt-0.5">
+                    {achatToDelete.reference || `ACH-${achatToDelete.id}`}
+                    {achatToDelete.facture ? ` · ${achatToDelete.facture.numeroFacture}` : ''}
+                  </p>
+                </div>
+              </div>
+
+              <div className="text-sm text-slate-300 space-y-2">
+                <p>Cette action est <strong className="text-rose-400">définitive</strong>.</p>
+                <ul className="space-y-1.5 text-xs text-slate-400 list-disc list-inside">
+                  <li>L&apos;achat et sa facture fournisseur seront supprimés.</li>
+                  <li>Les quantités reçues seront retirées du stock de la boutique.</li>
+                  <li>Les mouvements de stock liés à cet achat seront effacés.</li>
+                  <li>Montant concerné : <strong className="text-amber-400">{formatCurrency(achatToDelete.totalAchat)}</strong></li>
+                </ul>
+              </div>
+
+              <div className="flex items-center justify-end gap-3 pt-2 border-t border-slate-800">
+                <button
+                  disabled={deletingAchat}
+                  onClick={() => setAchatToDelete(null)}
+                  className="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold disabled:opacity-50"
+                >
+                  Annuler
+                </button>
+                <button
+                  disabled={deletingAchat}
+                  onClick={handleDeleteAchat}
+                  className="px-5 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-black flex items-center gap-2 shadow-lg shadow-rose-600/25 transition-all disabled:opacity-50"
+                >
+                  <Trash2 className="w-4 h-4" />
+                  {deletingAchat ? 'Suppression...' : 'Supprimer définitivement'}
+                </button>
+              </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
 
       {/* MODAL NEW PURCHASE */}
       <AnimatePresence>

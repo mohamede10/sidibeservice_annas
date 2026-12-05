@@ -15,6 +15,9 @@ export async function GET(req: NextRequest) {
         fournisseur: { select: { id: true, nom: true, telephone: true, adresse: true, ville: true } },
         pointDeVente: { select: { id: true, nom: true, codeBoutique: true } },
         utilisateur: { select: { id: true, nom: true } },
+        facture: {
+          include: { lignes: true },
+        },
         lignes: {
           include: {
             variante: {
@@ -73,6 +76,7 @@ export async function POST(req: NextRequest) {
     }
 
     const ref = `ACH-${Date.now().toString().slice(-8)}`;
+    const numeroFacture = `FAC-ACH-${Date.now().toString().slice(-8)}`;
     const frais = parseFloat(fraisTransport ?? '0') || 0;
     const totalLignes = lignes.reduce(
       (sum: number, l: { prixUnitaireGros: string | number; quantite: string | number }) =>
@@ -232,7 +236,70 @@ export async function POST(req: NextRequest) {
         });
       }
 
-      return newAchat;
+      // Facture fournisseur enregistrée automatiquement pour chaque nouvel achat.
+      // Les montants affichés utilisent le prix de vente unitaire (pas le prix d'achat gros),
+      // et le total inclut les frais de transport.
+      const totalVenteLignes = lignes.reduce(
+        (
+          sum: number,
+          l: { quantite: string | number; prixUnitaireGros: string | number; prixVenteDetail?: string | number }
+        ) => {
+          const qte = parseInt(String(l.quantite));
+          const prixAchat = parseFloat(String(l.prixUnitaireGros));
+          const prixVente = parseFloat(String(l.prixVenteDetail ?? '0')) || prixAchat;
+          return sum + prixVente * qte;
+        },
+        0
+      );
+      const totalFactureVente = totalVenteLignes + frais;
+
+      const facture = await tx.facture.create({
+        data: {
+          numeroFacture,
+          achatId: newAchat.id,
+          pointDeVenteId: parseInt(pointDeVenteId),
+          utilisateurId: utilisateurId ? parseInt(utilisateurId) : null,
+          totalFacture: totalFactureVente,
+          sousTotal: totalVenteLignes,
+          remise: 0,
+          statut: 'RECUE',
+          lignes: {
+            create: [
+              ...lignes.map((l: {
+                varianteId?: string | number;
+                produitNom?: string;
+                quantite: string | number;
+                prixUnitaireGros: string | number;
+                prixVenteDetail?: string | number;
+              }) => {
+                const qte = parseInt(String(l.quantite));
+                const prixAchat = parseFloat(String(l.prixUnitaireGros));
+                const prixVente = parseFloat(String(l.prixVenteDetail ?? '0')) || prixAchat;
+                return {
+                  varianteId: l.varianteId ? parseInt(String(l.varianteId)) : null,
+                  description: l.produitNom || 'Article',
+                  quantite: qte,
+                  prixUnitaire: prixVente,
+                  totalLigne: prixVente * qte,
+                };
+              }),
+              ...(frais > 0
+                ? [
+                    {
+                      description: 'Frais de transport',
+                      quantite: 1,
+                      prixUnitaire: frais,
+                      totalLigne: frais,
+                    },
+                  ]
+                : []),
+            ],
+          },
+        },
+        include: { lignes: true },
+      });
+
+      return { ...newAchat, facture };
     }, {
       maxWait: 20000,
       timeout: 45000,
@@ -251,9 +318,117 @@ export async function POST(req: NextRequest) {
       })),
     }).catch((e) => console.error('Erreur SMS Achat:', e));
 
-    return NextResponse.json({ success: true, achat });
+    return NextResponse.json({ success: true, achat, facture: achat.facture });
   } catch (error) {
     console.error('Erreur API Achats POST:', error);
     return NextResponse.json({ success: false, error: 'Erreur lors de la création de l\'achat' }, { status: 500 });
+  }
+}
+
+export async function DELETE(req: NextRequest) {
+  try {
+    const { searchParams } = new URL(req.url);
+    const idParam = searchParams.get('id');
+    let id = idParam ? parseInt(idParam) : null;
+
+    if (!id) {
+      try {
+        const body = await req.json();
+        if (body?.id) id = parseInt(String(body.id));
+      } catch {
+        // ignore
+      }
+    }
+
+    if (!id || isNaN(id)) {
+      return NextResponse.json({ success: false, error: 'ID de l\'achat requis' }, { status: 400 });
+    }
+
+    const achatId = id;
+
+    const achat = await prisma.achat.findUnique({
+      where: { id: achatId },
+      include: {
+        lignes: true,
+        facture: { include: { lignes: true } },
+      },
+    });
+
+    if (!achat) {
+      return NextResponse.json({ success: false, error: 'Achat fournisseur introuvable' }, { status: 404 });
+    }
+
+    await prisma.$transaction(async (tx) => {
+      // 1. Inverser le stock ajouté par cet achat (sans jamais passer en négatif)
+      for (const ligne of achat.lignes) {
+        if (!ligne.varianteId || ligne.quantite <= 0) continue;
+
+        if (achat.pointDeVenteId) {
+          const stockPoint = await tx.stockParPoint.findUnique({
+            where: {
+              varianteId_pointDeVenteId: {
+                varianteId: ligne.varianteId,
+                pointDeVenteId: achat.pointDeVenteId,
+              },
+            },
+          });
+
+          if (stockPoint) {
+            await tx.stockParPoint.update({
+              where: { id: stockPoint.id },
+              data: { quantite: Math.max(0, stockPoint.quantite - ligne.quantite) },
+            });
+          }
+        }
+
+        const variante = await tx.produitVariante.findUnique({
+          where: { id: ligne.varianteId },
+          select: { quantiteStock: true },
+        });
+
+        if (variante) {
+          await tx.produitVariante.update({
+            where: { id: ligne.varianteId },
+            data: { quantiteStock: Math.max(0, variante.quantiteStock - ligne.quantite) },
+          });
+        }
+      }
+
+      // 2. Supprimer les mouvements de stock liés à cet achat
+      if (achat.reference) {
+        await tx.stockMouvement.deleteMany({
+          where: { referenceDoc: achat.reference, typeMouvement: 'ACHAT' },
+        });
+      }
+
+      // 3. Supprimer la facture fournisseur et ses lignes
+      if (achat.facture) {
+        await tx.factureLigne.deleteMany({
+          where: { factureId: achat.facture.id },
+        });
+        await tx.facture.delete({
+          where: { id: achat.facture.id },
+        });
+      }
+
+      // 4. Supprimer les lignes puis l'achat
+      await tx.achatLigne.deleteMany({
+        where: { achatId },
+      });
+      await tx.achat.delete({
+        where: { id: achatId },
+      });
+    }, {
+      maxWait: 20000,
+      timeout: 45000,
+    });
+
+    return NextResponse.json({
+      success: true,
+      message: `L'achat ${achat.reference || `#${achat.id}`} et sa facture fournisseur ont été supprimés. Le stock correspondant a été retiré.`,
+    });
+  } catch (error) {
+    console.error('Erreur API Achats DELETE:', error);
+    return NextResponse.json({ success: false, error: 'Erreur lors de la suppression de l\'achat' }, { status: 500 });
   }
 }
