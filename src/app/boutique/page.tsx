@@ -49,6 +49,7 @@ interface Variante {
   prix: number;
   coutAchat?: number;
   quantiteStock: number;
+  stocksParPoint?: { pointDeVenteId: number; quantite: number }[];
 }
 
 interface Produit {
@@ -160,6 +161,9 @@ export default function BoutiqueVitrinePage() {
   const [cart, setCart] = useState<CartItem[]>([]);
   const [cartOpen, setCartOpen] = useState(false);
 
+  // Boutique choisie par le client : les stocks et la commande dépendent d'elle
+  const [selectedPointVenteId, setSelectedPointVenteId] = useState<number | null>(null);
+
   // Modal Produit
   const [selectedProduit, setSelectedProduit] = useState<Produit | null>(null);
   const [modalVarianteId, setModalVarianteId] = useState<number | null>(null);
@@ -259,19 +263,41 @@ export default function BoutiqueVitrinePage() {
     return result;
   }, [produits, selectedCategorie, searchQuery, sortBy]);
 
+  // Stock de la variante dans la boutique choisie par le client
+  const stockDansBoutique = (v: Variante) => {
+    if (!selectedPointVenteId) return 0;
+    return v.stocksParPoint?.find((s) => s.pointDeVenteId === selectedPointVenteId)?.quantite ?? 0;
+  };
+
+  const choisirBoutique = (pointVenteId: number) => {
+    if (pointVenteId === selectedPointVenteId) return;
+    if (cart.length > 0) {
+      setCart([]);
+      showWarning('Le panier a été vidé : les stocks dépendent de la boutique choisie.', 'Changement de boutique');
+    }
+    setSelectedPointVenteId(pointVenteId);
+  };
+
   // Ajouter au panier
   const handleAddToCart = (produit: Produit, varianteChoisie?: Variante, quantite: number = 1) => {
     const v = varianteChoisie || produit.variantes[0];
     if (!v) return;
 
-    if (v.quantiteStock <= 0) {
-      showWarning(`Rupture de stock pour « ${produit.nom} ».`);
+    if (!selectedPointVenteId) {
+      showWarning('Choisissez d\'abord la boutique où vous commandez.');
+      return;
+    }
+
+    const stock = stockDansBoutique(v);
+
+    if (stock <= 0) {
+      showWarning(`Rupture de stock pour « ${produit.nom} » dans cette boutique.`);
       return;
     }
 
     const existing = cart.find((item) => item.varianteId === v.id);
-    if (existing && existing.quantite >= v.quantiteStock) {
-      showWarning(`Stock max atteint (${v.quantiteStock} disponibles)`);
+    if (existing && existing.quantite >= stock) {
+      showWarning(`Stock max atteint (${stock} disponibles dans cette boutique)`);
       return;
     }
 
@@ -282,7 +308,7 @@ export default function BoutiqueVitrinePage() {
       if (existingIndex > -1) {
         const updated = [...prev];
         const newQte = updated[existingIndex].quantite + quantite;
-        updated[existingIndex].quantite = Math.min(newQte, v.quantiteStock);
+        updated[existingIndex].quantite = Math.min(newQte, stock);
         return updated;
       }
       return [
@@ -293,8 +319,8 @@ export default function BoutiqueVitrinePage() {
           nom: produit.nom,
           varianteInfo,
           prix: v.prix,
-          quantite: Math.min(quantite, v.quantiteStock),
-          maxStock: v.quantiteStock,
+          quantite: Math.min(quantite, stock),
+          maxStock: stock,
           categorieNom: produit.categorieNom,
           imageUrl: getProductImage(produit),
         },
@@ -327,6 +353,23 @@ export default function BoutiqueVitrinePage() {
     );
   };
 
+  const setCartQuantity = (varianteId: number, value: string) => {
+    const raw = value.replace(/[^\d]/g, '');
+    setCart((prev) => prev.map((item) => {
+      if (item.varianteId !== varianteId) return item;
+      if (raw === '') return { ...item, quantite: 0 as unknown as number };
+      const num = Math.floor(Number(raw));
+      if (!Number.isFinite(num)) return item;
+      const capped = item.maxStock > 0 ? Math.min(num, item.maxStock) : num;
+      if (item.maxStock > 0 && num > item.maxStock) showWarning(`Stock max atteint (${item.maxStock} disponibles)`);
+      return { ...item, quantite: capped };
+    }));
+  };
+
+  const normalizeCartQuantity = (varianteId: number) => {
+    setCart((prev) => prev.map((item) => item.varianteId === varianteId ? { ...item, quantite: Math.max(1, Math.floor(Number(item.quantite) || 0)) } : item).filter((i) => i.quantite > 0));
+  };
+
   // Supprimer du panier
   const removeFromCart = (varianteId: number) => {
     setCart((prev) => prev.filter((item) => item.varianteId !== varianteId));
@@ -344,6 +387,11 @@ export default function BoutiqueVitrinePage() {
       return;
     }
 
+    if (!selectedPointVenteId) {
+      showWarning('Choisissez la boutique où vous commandez.');
+      return;
+    }
+
     if (!formData.nomClient || !formData.telephoneClient) {
       showWarning('Veuillez renseigner votre nom et votre numéro de téléphone.');
       return;
@@ -355,6 +403,7 @@ export default function BoutiqueVitrinePage() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
+          pointVenteId: selectedPointVenteId,
           items: cart,
           nomClient: formData.nomClient,
           telephoneClient: formData.telephoneClient,
@@ -719,7 +768,35 @@ export default function BoutiqueVitrinePage() {
           CATALOGUE PRODUITS & GRILLE E-COMMERCE
       ========================================================================= */}
       <main id="catalogue-section" className="flex-1 w-full px-3 sm:px-5 lg:px-6 pt-6 pb-8 flex flex-col gap-6">
-        {/* Barre de Filtres & Tri */}
+        {/* Choix de la boutique : stocks et commande dépendent de ce choix */}
+        <div className={`rounded-2xl border p-4 flex flex-col gap-3 ${selectedPointVenteId ? 'bg-slate-900/70 border-slate-800' : 'bg-amber-500/10 border-amber-500/40'}`}>
+          <div className="flex items-center gap-2 text-sm font-black text-white">
+            <Store className="w-4 h-4 text-amber-400" />
+            <span>1. Choisissez la boutique où vous commandez</span>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {pointsDeVente.map((pdv) => (
+              <button
+                key={pdv.id}
+                type="button"
+                onClick={() => choisirBoutique(pdv.id)}
+                className={`px-3.5 py-2 rounded-xl text-xs font-bold border transition-all ${selectedPointVenteId === pdv.id
+                  ? 'bg-amber-500 text-slate-950 border-amber-400'
+                  : 'bg-slate-900 text-slate-300 border-slate-700 hover:border-amber-500/50'
+                  }`}
+              >
+                {pdv.nom}{pdv.ville ? ` — ${pdv.ville}` : ''}
+              </button>
+            ))}
+          </div>
+          <p className="text-[11px] text-slate-400">
+            {selectedPointVenteId
+              ? `Stocks affichés pour ${pointsDeVente.find((p) => p.id === selectedPointVenteId)?.nom || 'cette boutique'}. Changer de boutique vide le panier.`
+              : 'Aucune boutique choisie : sélectionnez-en une pour voir les stocks et ajouter des articles.'}
+          </p>
+        </div>
+
+      {/* Barre de Filtres & Tri */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
             <h2 className="text-xl sm:text-2xl font-black text-white flex items-center gap-2.5">
@@ -794,8 +871,8 @@ export default function BoutiqueVitrinePage() {
             {filteredProduits.map((produit, index) => {
               const premiereVariante = produit.variantes[0];
               const prix = premiereVariante?.prix || 0;
-              const enStock = produit.variantes.some((v) => v.quantiteStock > 0);
-              const totalStock = produit.variantes.reduce((sum, v) => sum + v.quantiteStock, 0);
+              const enStock = produit.variantes.some((v) => stockDansBoutique(v) > 0);
+              const totalStock = produit.variantes.reduce((sum, v) => sum + stockDansBoutique(v), 0);
               const iconCat = CATEGORIES_ICONS[produit.categorieNom || ''] || '✨';
 
               return (
@@ -992,7 +1069,15 @@ export default function BoutiqueVitrinePage() {
                         >
                           <Minus className="w-3 h-3" />
                         </button>
-                        <span className="w-6 text-center text-xs font-black text-white">{item.quantite}</span>
+                        <input
+                          type="text"
+                          inputMode="numeric"
+                          max={item.maxStock || undefined}
+                          value={item.quantite === 0 ? '' : item.quantite}
+                          onChange={(e) => setCartQuantity(item.varianteId, e.target.value)}
+                          onBlur={() => normalizeCartQuantity(item.varianteId)}
+                          className="w-10 bg-transparent text-center text-xs font-black text-white focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                        />
                         <button
                           onClick={() => updateCartQuantity(item.varianteId, 1)}
                           className="w-6 h-6 rounded-lg bg-slate-800 hover:bg-slate-700 text-white flex items-center justify-center text-xs font-bold"

@@ -68,7 +68,9 @@ interface CartItem {
   nom: string;
   taille?: string;
   couleur?: string;
-  prix: number;
+  prix: number; // prix effectif (utilisé pour la vente)
+  prixOriginal: number; // prix catalogue initial
+  prixPersonnalise: boolean; // si vrai, "prix" est un nouveau prix saisi
   coutAchat?: number;
   quantite: number;
   stockDisponible: number;
@@ -166,6 +168,7 @@ export default function PosPage() {
   const [modePaiement, setModePaiement] = useState<string>('ESPECES');
   const [remise, setRemise] = useState<string>('0');
   const [montantRecu, setMontantRecu] = useState<string>('');
+  const [venteBrouillon, setVenteBrouillon] = useState(false);
   const [checkoutLoading, setCheckoutLoading] = useState(false);
 
   // Receipt Modal
@@ -290,17 +293,6 @@ export default function PosPage() {
       ? (sp ? sp.quantite : ((produit.statsParBoutique?.[targetPointVenteId] ?? (produit.statsParBoutique as any)?.[String(targetPointVenteId)] ?? (produit.statsParBoutique as any)?.[Number(targetPointVenteId)])?.stock ?? 0))
       : selectedVar.quantiteStock;
 
-    if (stockReel <= 0) {
-      showWarning(`Rupture de stock pour « ${produit.nom} ».`);
-      return;
-    }
-
-    const existing = cart.find((item) => item.varianteId === selectedVar.id);
-    if (existing && existing.quantite >= stockReel) {
-      showWarning(`Stock insuffisant. Maximum ${stockReel} disponible(s) dans cette boutique.`);
-      return;
-    }
-
     setCart((prev) => {
       const alreadyInCart = prev.find((item) => item.varianteId === selectedVar.id);
       if (alreadyInCart) {
@@ -319,6 +311,8 @@ export default function PosPage() {
           taille: selectedVar.taille,
           couleur: selectedVar.couleur,
           prix: selectedVar.prix,
+          prixOriginal: selectedVar.prix,
+          prixPersonnalise: false,
           coutAchat: selectedVar.coutAchat,
           quantite: 1,
           stockDisponible: stockReel,
@@ -331,26 +325,72 @@ export default function PosPage() {
   const updateQuantity = (varianteId: number, delta: number) => {
     const item = cart.find((c) => c.varianteId === varianteId);
     if (!item) return;
-    if (delta > 0 && item.quantite >= item.stockDisponible) {
-      showWarning(`Stock insuffisant. Maximum ${item.stockDisponible} disponible(s).`);
-      return;
-    }
     setCart((prev) =>
       prev
         .map((cartItem) => {
           if (cartItem.varianteId === varianteId) {
             const newQty = cartItem.quantite + delta;
-            return newQty > 0 ? { ...cartItem, quantite: newQty } : null;
+            return newQty > 0 ? { ...cartItem, quantite: newQty } : cartItem;
           }
           return cartItem;
         })
-        .filter(Boolean) as CartItem[]
+        .filter((cartItem) => cartItem.quantite > 0)
+    );
+  };
+
+  const setQuantity = (varianteId: number, value: string) => {
+    const raw = value.replace(/[^\d]/g, '');
+    setCart((prev) =>
+      prev.map((item) => {
+        if (item.varianteId !== varianteId) return item;
+        if (raw === '') return { ...item, quantite: 0 as unknown as number };
+        const n = Math.floor(Number(raw));
+        if (!Number.isFinite(n)) return item;
+        return { ...item, quantite: n };
+      })
+    );
+  };
+
+  const normalizeQuantity = (varianteId: number) => {
+    setCart((prev) =>
+      prev
+        .map((item) =>
+          item.varianteId === varianteId
+            ? { ...item, quantite: Math.max(1, Math.floor(Number(item.quantite) || 0)) }
+            : item
+        )
+        .filter((item) => item.quantite > 0)
     );
   };
 
   // Remove item from cart
   const removeFromCart = (varianteId: number) => {
     setCart((prev) => prev.filter((item) => item.varianteId !== varianteId));
+  };
+
+  // Activer/désactiver le prix de vente personnalisé (le prix initial est ignoré quand activé)
+  const togglePrixPersonnalise = (varianteId: number, enabled: boolean) => {
+    setCart((prev) =>
+      prev.map((item) => {
+        if (item.varianteId !== varianteId) return item;
+        if (enabled) {
+          return { ...item, prixPersonnalise: true, prix: item.prixOriginal };
+        }
+        return { ...item, prixPersonnalise: false, prix: item.prixOriginal };
+      })
+    );
+  };
+
+  const updatePrixPersonnalise = (varianteId: number, value: string) => {
+    const raw = value.replace(/[^\d]/g, '');
+    const montant = raw === '' ? 0 : Math.max(0, Math.round(parseFloat(raw) || 0));
+    setCart((prev) =>
+      prev.map((item) =>
+        item.varianteId === varianteId
+          ? { ...item, prixPersonnalise: true, prix: montant }
+          : item
+      )
+    );
   };
 
   // Clear cart
@@ -388,6 +428,7 @@ export default function PosPage() {
       setClientNom(clientSearch.trim());
     }
     setMontantRecu(String(totalNet));
+    setVenteBrouillon(false);
     setIsCheckoutModalOpen(true);
   };
 
@@ -408,8 +449,14 @@ export default function PosPage() {
       showWarning('Veuillez renseigner le num?ro de t?l?phone du client.');
       return;
     }
-    if (!targetPointVenteId) {
+    if (!targetPointVenteId && !venteBrouillon) {
       showWarning('Sélectionnez la boutique de vente avant de valider.');
+      return;
+    }
+
+    const lignePrixInvalide = cart.find((item) => item.prixPersonnalise && (!Number.isFinite(item.prix) || item.prix <= 0));
+    if (lignePrixInvalide) {
+      showWarning(`Saisissez un nouveau prix de vente valide pour "${lignePrixInvalide.nom}".`);
       return;
     }
 
@@ -423,6 +470,7 @@ export default function PosPage() {
       modePaiement: modePaiement === 'ORANGE_MONEY' && orangeMoneyRef ? `ORANGE_MONEY (R?f: ${orangeMoneyRef})` : modePaiement,
       montantPaye: modePaiement === 'CREDIT' ? 0 : montantPayeNumerique,
       remise: remiseMontant,
+      brouillon: venteBrouillon,
       pointVenteId: targetPointVenteId,
       vendeurId: user?.id,
       notes: orangeMoneyRef ? `R?f Orange Money: ${orangeMoneyRef}` : undefined,
@@ -472,6 +520,7 @@ export default function PosPage() {
       setIsCheckoutModalOpen(false);
       setIsReceiptModalOpen(true);
       clearCart();
+      setVenteBrouillon(false);
       showWarning('Connexion faible/absente : vente enregistr?e hors ligne. Elle sera synchronis?e automatiquement.', 'Vente en attente de synchro');
     };
 
@@ -534,7 +583,8 @@ export default function PosPage() {
         setIsCheckoutModalOpen(false);
         setIsReceiptModalOpen(true);
         clearCart();
-        showSuccess(json.deduped ? 'Vente d?j? synchronis?e.' : 'La vente a ?t? enregistr?e.', 'Vente valid?e');
+        setVenteBrouillon(false);
+        showSuccess(json.deduped ? 'Vente d?j? synchronis?e.' : venteBrouillon ? 'Facture enregistr?e en brouillon.' : 'La vente a ?t? enregistr?e.', venteBrouillon ? 'Vente en brouillon' : 'Vente valid?e');
       } else {
         showError(json.error || 'Erreur lors de la vente', 'Erreur vente');
       }
@@ -821,6 +871,10 @@ export default function PosPage() {
                   onClick={() => {
                     setSelectedClient(null);
                     setClientSearch('');
+                    setClientNom('');
+                    setClientTelephone('');
+                    setClientAdresse('');
+                    setClientEmail('');
                   }}
                   className="text-[10px] text-rose-400 hover:underline"
                 >
@@ -838,6 +892,10 @@ export default function PosPage() {
                 onChange={(e) => {
                   setSelectedClient(null);
                   setClientSearch(e.target.value);
+                  setClientNom('');
+                  setClientTelephone('');
+                  setClientAdresse('');
+                  setClientEmail('');
                   setShowClientDropdown(true);
                 }}
                 className="w-full pl-9 pr-4 py-2 rounded-xl bg-slate-900 border border-slate-700 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-amber-400"
@@ -851,10 +909,7 @@ export default function PosPage() {
                 {filteredClients.slice(0, 15).map((c) => (
                   <button
                     key={c.id}
-                    onClick={() => {
-                      setSelectedClient(c);
-                      setShowClientDropdown(false);
-                    }}
+                    onClick={() => handleSelectClient(c)}
                     className="w-full text-left p-2 rounded-lg hover:bg-slate-800 text-xs text-slate-200 flex items-center justify-between"
                   >
                     <div>
@@ -883,37 +938,77 @@ export default function PosPage() {
               cart.map((item) => (
                 <div
                   key={item.varianteId}
-                  className="p-3 rounded-2xl bg-slate-900/80 border border-slate-800/90 flex items-center justify-between gap-3 text-xs"
+                  className="p-3 rounded-2xl bg-slate-900/80 border border-slate-800/90 text-xs"
                 >
-                  <div className="flex-1 min-w-0">
-                    <p className="font-bold text-white truncate">{item.nom}</p>
-                    <p className="text-[11px] text-slate-400">
-                      {formatCurrency(item.prix)} x {item.quantite}
-                    </p>
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="flex-1 min-w-0">
+                      <p className="font-bold text-white truncate">{item.nom}</p>
+                      <p className="text-[11px] text-slate-400">
+                        {formatCurrency(item.prix)} x {item.quantite}
+                        {item.prixPersonnalise && (
+                          <span className="ml-1 text-amber-400">(prix modifié)</span>
+                        )}
+                      </p>
+                      {item.prixPersonnalise && (
+                        <p className="text-[10px] text-slate-500 line-through">
+                          Prix initial: {formatCurrency(item.prixOriginal)}
+                        </p>
+                      )}
+                    </div>
+
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        onClick={() => updateQuantity(item.varianteId, -1)}
+                        className="p-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 transition-colors"
+                      >
+                        <Minus className="w-3.5 h-3.5" />
+                      </button>
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        value={item.quantite === 0 ? '' : item.quantite}
+                        onChange={(e) => setQuantity(item.varianteId, e.target.value)}
+                        onBlur={() => normalizeQuantity(item.varianteId)}
+                        className="w-12 px-1 py-1 rounded-lg bg-slate-950 border border-slate-700 text-white font-bold text-center text-xs focus:outline-none focus:border-amber-400"
+                      />
+                      <button
+                        onClick={() => updateQuantity(item.varianteId, 1)}
+                        className="p-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 transition-colors"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        onClick={() => removeFromCart(item.varianteId)}
+                        className="p-1 rounded-lg text-slate-500 hover:text-rose-400 transition-colors ml-1"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
                   </div>
 
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      onClick={() => updateQuantity(item.varianteId, -1)}
-                      className="p-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 transition-colors"
-                    >
-                      <Minus className="w-3.5 h-3.5" />
-                    </button>
-                    <span className="font-bold text-white w-6 text-center text-xs">
-                      {item.quantite}
-                    </span>
-                    <button
-                      onClick={() => updateQuantity(item.varianteId, 1)}
-                      className="p-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 transition-colors"
-                    >
-                      <Plus className="w-3.5 h-3.5" />
-                    </button>
-                    <button
-                      onClick={() => removeFromCart(item.varianteId)}
-                      className="p-1 rounded-lg text-slate-500 hover:text-rose-400 transition-colors ml-1"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
+                  <div className="mt-2 pt-2 border-t border-slate-800/80">
+                    <label className="flex items-center gap-2 text-[11px] text-slate-300 cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={item.prixPersonnalise}
+                        onChange={(e) => togglePrixPersonnalise(item.varianteId, e.target.checked)}
+                        className="h-3.5 w-3.5 rounded border-slate-600 bg-slate-900 text-amber-500 focus:ring-amber-500/40"
+                      />
+                      Nouveau prix de vente
+                    </label>
+                    {item.prixPersonnalise && (
+                      <div className="mt-2 flex items-center gap-2">
+                        <input
+                          type="text"
+                          inputMode="numeric"
+                          value={item.prix === 0 ? '' : item.prix}
+                          onChange={(e) => updatePrixPersonnalise(item.varianteId, e.target.value)}
+                          className="w-full px-2.5 py-1.5 rounded-lg bg-slate-950 border border-amber-500/40 text-white text-xs focus:outline-none focus:border-amber-400"
+                          placeholder="Nouveau prix de vente"
+                        />
+                        <span className="text-[10px] text-slate-500 whitespace-nowrap">GNF</span>
+                      </div>
+                    )}
                   </div>
                 </div>
               ))
@@ -1190,6 +1285,26 @@ export default function PosPage() {
             </div>
           )}
 
+          {/* Option facture en brouillon */}
+          <label className="mt-4 flex items-start gap-3 p-3.5 rounded-2xl bg-sky-500/10 border border-sky-500/30 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={venteBrouillon}
+              onChange={(e) => {
+                setVenteBrouillon(e.target.checked);
+                if (e.target.checked) setMontantRecu('0');
+                else setMontantRecu(String(totalNet));
+              }}
+              className="mt-0.5 w-4 h-4 accent-sky-400"
+            />
+            <span className="text-xs text-sky-100">
+              <span className="block font-bold text-sky-300">Mettre la facture en brouillon</span>
+              <span className="block text-slate-400 mt-0.5">
+                Le stock n'est pas décrémenté. La vente sera finalisée depuis le dash admin.
+              </span>
+            </span>
+          </label>
+
           {/* Modal Action Buttons */}
           <div className="flex items-center justify-end gap-3 pt-4 border-t border-slate-800">
             <button
@@ -1210,7 +1325,7 @@ export default function PosPage() {
               ) : (
                 <>
                   <CheckCircle className="w-4 h-4" />
-                  <span>Encaisser & Facturer</span>
+                  <span>{venteBrouillon ? 'Enregistrer le brouillon' : 'Encaisser & Facturer'}</span>
                 </>
               )}
             </motion.button>

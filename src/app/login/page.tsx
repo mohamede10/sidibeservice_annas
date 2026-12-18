@@ -484,7 +484,7 @@ export default function LoginPage() {
                     (e.target as HTMLElement).style.display = 'none';
                   }}
                 />
-                <Sparkles className="w-10 h-10 text-amber-400 relative z-20" />
+                {/* Brand Header<Sparkles className="w-10 h-10 text-amber-400 relative z-20" /> */}
               </motion.div>
 
               <motion.h1
