@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
+import { getActorId } from '@/lib/actor';
 
 // Marqueur stocké dans les notes d'une vente mise à la corbeille.
 // Il permet de restaurer exactement l'état précédent (statut, stock, dette).
@@ -173,6 +174,7 @@ export async function PATCH(request: NextRequest) {
               stockApres,
               motif: `Validation facture brouillon ${vente.reference}`,
               referenceDoc: vente.reference,
+              utilisateurId: getActorId(request),
             },
           });
         }
@@ -281,6 +283,7 @@ export async function PATCH(request: NextRequest) {
                 stockApres: Math.max(0, stockAvant - ligne.quantite),
                 motif: `Restauration facture ${vente.reference}`,
                 referenceDoc: vente.reference,
+                utilisateurId: getActorId(request),
               },
             });
           }

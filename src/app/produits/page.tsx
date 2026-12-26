@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
+import Link from 'next/link';
 import {
   Package,
   Search,
@@ -28,6 +29,7 @@ import {
   ShoppingCart,
   ArrowDownToLine,
   FileText,
+  History,
 } from 'lucide-react';
 import { formatCurrency } from '@/lib/utils';
 import { downloadCsv, stampFilename } from '@/lib/exportCsv';
@@ -766,6 +768,13 @@ export default function ProduitsPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
+          <Link
+            href="/mouvements-stock"
+            className="flex items-center gap-2 px-4 py-3 rounded-2xl bg-slate-900 border border-slate-700 text-slate-200 hover:text-white hover:border-amber-500/50 transition-colors text-sm font-semibold"
+          >
+            <History className="w-4 h-4 text-amber-400" />
+            <span>Mouvements Stock</span>
+          </Link>
           <ExportButton
             onExport={handleExportProduits}
             disabled={loading}
