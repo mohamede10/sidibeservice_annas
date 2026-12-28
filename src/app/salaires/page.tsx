@@ -448,13 +448,7 @@ export default function SalairesPage() {
           </p>
         </div>
         <div className="flex items-center gap-3">
-          <button
-            onClick={fetchSalaires}
-            title="Actualiser"
-            className="p-3 rounded-2xl bg-slate-900 border border-slate-700 text-slate-300 hover:text-white"
-          >
-            <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
-          </button>
+         
           <motion.button
             whileHover={{ scale: 1.03 }}
             whileTap={{ scale: 0.97 }}
@@ -464,6 +458,13 @@ export default function SalairesPage() {
             <Plus className="w-4 h-4" />
             Payer un Salaire
           </motion.button>
+          <button
+            onClick={fetchSalaires}
+            title="Actualiser"
+            className="p-3 rounded-2xl bg-slate-900 border border-slate-700 text-slate-300 hover:text-white"
+          >
+            <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
+          </button>
         </div>
       </div>
 

@@ -20,6 +20,7 @@ import {
 import { formatCurrency, formatDate } from '@/lib/utils';
 import AnimatedModal from '@/components/AnimatedModal';
 import { useAuth } from '@/contexts/AuthContext';
+import { useSettings } from '@/contexts/SettingsContext';
 import { useToast } from '@/contexts/ToastContext';
 
 interface ClientDette {
@@ -55,6 +56,7 @@ interface BoutiqueItem {
 
 export default function DettesPage() {
   const { user, isAdmin, isVendeur, activePointVenteId } = useAuth();
+  const { settings } = useSettings();
   const { showSuccess, showError, showWarning } = useToast();
 
   const [clients, setClients] = useState<ClientDette[]>([]);
@@ -191,6 +193,43 @@ export default function DettesPage() {
     (c.telephone && c.telephone.includes(searchTerm))
   );
 
+  // Délais configurables dans Paramètres > Stock & commerce
+  const joursImpayes = Math.max(1, Number(settings.alerteImpayeJours) || 30);
+  const joursAcomptes = Math.max(1, Number(settings.alerteAcompteJours) || 30);
+  const limiteImpayes = new Date();
+  limiteImpayes.setDate(limiteImpayes.getDate() - joursImpayes);
+  const limiteAcomptes = new Date();
+  limiteAcomptes.setDate(limiteAcomptes.getDate() - joursAcomptes);
+
+  const impayes30Jours = clients.flatMap((c) =>
+    c.ventes
+      .filter(
+        (v) =>
+          v.statutPaiement !== 'PARTIEL' &&
+          (v.montantRestant || 0) > 0 &&
+          new Date(v.dateVente).getTime() < limiteImpayes.getTime()
+      )
+      .map((v) => ({ ...v, clientNom: c.nom }))
+  );
+  const acomptes30Jours = clients.flatMap((c) =>
+    c.ventes
+      .filter(
+        (v) =>
+          v.statutPaiement === 'PARTIEL' &&
+          (v.montantRestant || 0) > 0 &&
+          new Date(v.dateVente).getTime() < limiteAcomptes.getTime()
+      )
+      .map((v) => ({ ...v, clientNom: c.nom }))
+  );
+  const totalImpayes30Jours = impayes30Jours.reduce(
+    (somme, facture) => somme + (facture.montantRestant || 0),
+    0
+  );
+  const totalAcomptes30Jours = acomptes30Jours.reduce(
+    (somme, facture) => somme + (facture.montantRestant || 0),
+    0
+  );
+
   return (
     <div className="space-y-6">
       {/* Top Banner */}
@@ -200,7 +239,7 @@ export default function DettesPage() {
             <span className="p-2 rounded-2xl bg-rose-500/20 text-rose-400 border border-rose-500/30">
               <CreditCard className="w-6 h-6" />
             </span>
-            Suivi des Dettes & Créances Clients
+            Suivi des Dettes & Crédit Clients
           </h1>
           <p className="text-slate-400 text-sm mt-1">
             {isVendeur
@@ -258,6 +297,74 @@ export default function DettesPage() {
             </div>
           </div>
         )
+      )}
+
+      {/* Alerte des impayés de plus de X jours */}
+      {impayes30Jours.length > 0 && (
+        <div className="p-4 rounded-2xl bg-amber-500/10 border border-amber-500/30 space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-xs font-bold text-amber-300 flex items-center gap-2">
+              <Clock className="w-4 h-4" />
+              Impayés de plus de {joursImpayes} jours
+            </p>
+            <span className="text-xs text-amber-200">
+              {impayes30Jours.length} facture{impayes30Jours.length > 1 ? 's' : ''} •{' '}
+              <strong className="text-amber-300">{formatCurrency(totalImpayes30Jours)}</strong>
+            </span>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+            {impayes30Jours.map((facture) => (
+              <div
+                key={facture.id}
+                className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-slate-950/60 border border-slate-800 text-[11px]"
+              >
+                <div className="min-w-0">
+                  <p className="font-bold text-white truncate">{facture.clientNom}</p>
+                  <p className="text-slate-400 font-mono">
+                    {facture.reference} • {formatDate(facture.dateVente)}
+                  </p>
+                </div>
+                <span className="font-black text-rose-400 shrink-0">
+                  {formatCurrency(facture.montantRestant)}
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Alerte des acomptes (Commencer) de plus de X jours */}
+      {acomptes30Jours.length > 0 && (
+        <div className="p-4 rounded-2xl bg-sky-500/10 border border-sky-500/30 space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-xs font-bold text-sky-300 flex items-center gap-2">
+              <Clock className="w-4 h-4" />
+              Acomptes « Commencer » de plus de {joursAcomptes} jours
+            </p>
+            <span className="text-xs text-sky-200">
+              {acomptes30Jours.length} facture{acomptes30Jours.length > 1 ? 's' : ''} •{' '}
+              <strong className="text-sky-300">{formatCurrency(totalAcomptes30Jours)}</strong>
+            </span>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+            {acomptes30Jours.map((facture) => (
+              <div
+                key={facture.id}
+                className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-slate-950/60 border border-slate-800 text-[11px]"
+              >
+                <div className="min-w-0">
+                  <p className="font-bold text-white truncate">{facture.clientNom}</p>
+                  <p className="text-slate-400 font-mono">
+                    {facture.reference} • {formatDate(facture.dateVente)}
+                  </p>
+                </div>
+                <span className="font-black text-amber-400 shrink-0">
+                  {formatCurrency(facture.montantRestant)}
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
       )}
 
       {/* Search filter */}

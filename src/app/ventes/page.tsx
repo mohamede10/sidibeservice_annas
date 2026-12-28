@@ -21,6 +21,7 @@ import {
   AlertTriangle,
   RotateCcw,
   CheckCircle,
+  Pencil,
 } from 'lucide-react';
 import { formatCurrency, formatDate } from '@/lib/utils';
 import AnimatedModal from '@/components/AnimatedModal';
@@ -38,6 +39,8 @@ interface Vente {
   id: number;
   reference: string;
   dateVente: string;
+  pointVenteId?: number;
+  clientId?: number | null;
   nomClient?: string;
   telephoneClient?: string;
   total: number;
@@ -57,6 +60,7 @@ interface Vente {
     codeBoutique?: string;
   };
   client?: {
+    id?: number;
     nom: string;
     telephone?: string;
     adresse?: string;
@@ -69,10 +73,13 @@ interface Vente {
   };
   lignes: Array<{
     id: number;
+    produitId?: number | null;
+    varianteId?: number | null;
     nomProduit: string;
     varianteInfo?: string;
     quantite: number;
     prixUnitaire: number;
+    coutUnitaire?: number | null;
     totalLigne: number;
   }>;
   factures: Array<{
@@ -87,7 +94,7 @@ interface BoutiqueItem {
 }
 
 export default function VentesPage() {
-  const { user, isAdmin, isGerant, isVendeur, activePointVenteId } = useAuth();
+  const { user, isAdmin, isGerant, isVendeur, activePointVenteId, hasPermission } = useAuth();
   const { showError, showSuccess } = useToast();
   const { settings } = useSettings();
 
@@ -109,9 +116,42 @@ export default function VentesPage() {
   const [venteToValidate, setVenteToValidate] = useState<Vente | null>(null);
   const [validatingDraft, setValidatingDraft] = useState(false);
 
-  const canDeleteInvoice = isAdmin || isGerant;
-  const canCancelSale = isAdmin || isGerant;
-  const canValidateDraft = isAdmin || isGerant || isVendeur;
+  const canDeleteInvoice = hasPermission('invoices_manage');
+  const canCancelSale = hasPermission('invoices_manage');
+  const canValidateDraft = hasPermission('invoices_validate');
+
+  const reprendreBrouillonDansPanier = (vente: Vente) => {
+    if (!vente || vente.statutPaiement !== 'BROUILLON') return;
+    const payload = {
+      venteId: vente.id,
+      reference: vente.reference,
+      pointVenteId: vente.pointVenteId ?? vente.pointVente?.id ?? null,
+      pointVenteNom: vente.pointVente?.nom || vente.pointVenteNom || null,
+      clientId: vente.clientId ?? vente.client?.id ?? null,
+      nomClient: vente.nomClient || vente.client?.nom || '',
+      telephoneClient: vente.telephoneClient || vente.client?.telephone || '',
+      remise: Number(vente.remise) || 0,
+      modePaiement: vente.modePaiement || 'ESPECES',
+      lignes: (vente.lignes || []).map((l) => ({
+        produitId: l.produitId ?? null,
+        varianteId: l.varianteId ?? null,
+        nomProduit: l.nomProduit,
+        varianteInfo: l.varianteInfo ?? null,
+        quantite: l.quantite,
+        prixUnitaire: l.prixUnitaire,
+        coutUnitaire: l.coutUnitaire ?? 0,
+      })),
+    };
+    try {
+      window.sessionStorage.setItem('sidibe_pos_draft_to_load', JSON.stringify(payload));
+    } catch {
+      showError('Impossible de préparer le brouillon pour le panier.', 'Erreur');
+      return;
+    }
+    setSelectedVente(null);
+    setVenteToValidate(null);
+    window.location.href = '/pos';
+  };
 
   const handleConfirmValidateDraft = async () => {
     if (!venteToValidate) return;
@@ -574,6 +614,15 @@ export default function VentesPage() {
                           )
                         ) : (
                           <>
+                            {v.statutPaiement === 'BROUILLON' && (
+                              <button
+                                onClick={() => reprendreBrouillonDansPanier(v)}
+                                className="p-2 rounded-xl bg-sky-500/10 border border-sky-500/30 text-sky-400 hover:bg-sky-500/20 transition-colors"
+                                title="Modifier la facture en brouillon dans le panier POS"
+                              >
+                                <Pencil className="w-4 h-4" />
+                              </button>
+                            )}
                             {canValidateDraft && v.statutPaiement === 'BROUILLON' && (
                               <button
                                 onClick={() => setVenteToValidate(v)}
@@ -686,7 +735,7 @@ export default function VentesPage() {
                 <img
                   src={settings.logoUrl || '/img/logo.jpeg'}
                   alt={settings.companyName || 'Logo Sidibé Services'}
-                  className="w-12 h-12 rounded-xl object-cover border border-amber-500/30 shadow-sm"
+                  className="w-12 h-12 object-cover border border-amber-500/30 shadow-sm"
                 />
                 <div>
                   <h2 className="text-xl font-black text-slate-900 tracking-wide flex items-center gap-1.5">
@@ -844,6 +893,18 @@ export default function VentesPage() {
               <Printer className="w-4 h-4" />
               Imprimer
             </button>
+
+            {selectedVente?.statutPaiement === 'BROUILLON' && (
+              <button
+                type="button"
+                onClick={() => reprendreBrouillonDansPanier(selectedVente)}
+                className="px-4 py-2 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 border border-sky-500/40 text-xs font-bold flex items-center gap-2 transition-colors cursor-pointer"
+                title="Reprendre cette facture en brouillon dans le panier POS"
+              >
+                <Pencil className="w-4 h-4" />
+                Modifier dans le panier
+              </button>
+            )}
 
             {selectedVente?.statutPaiement === 'SUPPRIMEE' ? (
               canDeleteInvoice && (

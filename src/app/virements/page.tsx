@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
+import Link from 'next/link';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Banknote,
@@ -23,6 +24,7 @@ import {
   ChevronDown,
   ChevronUp,
   Trash2,
+  TrendingDown,
 } from 'lucide-react';
 import { formatCurrency, formatDate } from '@/lib/utils';
 import { printVirementReceipt } from '@/lib/invoicePdf';
@@ -71,7 +73,7 @@ interface SyntheseBoutique {
 }
 
 export default function VirementsPage() {
-  const { user, isAdmin, isGerant, activePointVenteId } = useAuth();
+  const { user, isAdmin, isGerant, activePointVenteId, hasPermission } = useAuth();
   const { showSuccess, showError, showWarning } = useToast();
 
   const [virements, setVirements] = useState<VirementRecord[]>([]);
@@ -312,19 +314,22 @@ export default function VirementsPage() {
             <span className="p-2 rounded-2xl bg-amber-500/20 text-amber-400 border border-amber-500/30">
               <Banknote className="w-6 h-6" />
             </span>
-            Caisse de Virement & Rapprochement Espèces
+            Caisse de Virement
           </h1>
           <p className="text-slate-400 text-sm mt-1">
             Virement d&apos;espèces des boutiques vers la caisse Admin avec calcul de la différence et du montant restant.
           </p>
         </div>
-        <div className="flex items-center gap-3">
-          <button
-            onClick={fetchVirements}
-            className="p-3 rounded-2xl bg-slate-900 border border-slate-700 text-slate-300 hover:text-white"
-          >
-            <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
-          </button>
+        <div className="flex flex-wrap items-center gap-3 shadow-lg">
+          {hasPermission('bank_manage') && (
+            <Link
+              href="/depenses"
+              className="flex items-center gap-2 px-4 py-3 rounded-2xl bg-red-700 border border-slate-700 text-white hover:text-white hover:border-red-700 transition-colors text-sm font-semibold shadow-lg"
+            >
+              <TrendingDown className="w-4 h-4 text-shadow-violet-50" />
+              <span>Dépenses &amp; Charges</span>
+            </Link>
+          )}
           <motion.button
             whileHover={{ scale: 1.03 }}
             whileTap={{ scale: 0.97 }}
@@ -334,6 +339,12 @@ export default function VirementsPage() {
             <Plus className="w-4 h-4" />
             Nouveau Virement d&apos;Espèces
           </motion.button>
+          <button
+            onClick={fetchVirements}
+            className="p-3 rounded-2xl bg-slate-900 border border-slate-700 text-slate-300 hover:text-white"
+          >
+            <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
+          </button>
         </div>
       </div>
 

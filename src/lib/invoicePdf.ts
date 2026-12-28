@@ -492,7 +492,7 @@ export function printInvoice(data: InvoiceData) {
     .invoice-card { max-width: 820px; margin: 0 auto; border: 1px solid #e2e8f0; border-radius: 14px; padding: 28px; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.05); }
     .header { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2px solid #f59e0b; padding-bottom: 18px; margin-bottom: 22px; }
     .logo-area { display: flex; align-items: center; gap: 14px; }
-    .brand-logo { width: 54px; height: 54px; border-radius: 12px; object-fit: cover; border: 1.5px solid #d97706; }
+    .brand-logo { width: 54px; height: 54px; border-radius: 0; object-fit: cover; border: 1.5px solid #d97706; }
     .logo-area h1 { font-size: 20px; font-weight: 900; color: #0f172a; letter-spacing: -0.5px; }
     .logo-area span { color: #d97706; }
     .logo-area p { color: #64748b; font-size: 11.5px; margin-top: 2px; }
@@ -738,7 +738,7 @@ export function printVirementReceipt(data: VirementReceiptData) {
     /* Header */
     .header { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2px solid #f59e0b; padding-bottom: 18px; margin-bottom: 22px; }
     .logo-area { display: flex; align-items: center; gap: 14px; }
-    .brand-logo { width: 54px; height: 54px; border-radius: 12px; object-fit: cover; border: 1.5px solid #d97706; }
+    .brand-logo { width: 54px; height: 54px; border-radius: 0; object-fit: cover; border: 1.5px solid #d97706; }
     .logo-area h1 { font-size: 20px; font-weight: 900; color: #0f172a; letter-spacing: -0.5px; }
     .logo-area span { color: #d97706; }
     .logo-area .sub { color: #64748b; font-size: 11.5px; margin-top: 2px; }

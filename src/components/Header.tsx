@@ -25,6 +25,7 @@ import {
 } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/contexts/AuthContext';
+import { useSettings } from '@/contexts/SettingsContext';
 import { useTheme } from '@/contexts/ThemeContext';
 import { InstallAppButton } from '@/components/PWAInstallPrompt';
 
@@ -48,6 +49,7 @@ export default function Header({ onMenuClick }: HeaderProps) {
   const router = useRouter();
   const { user, activePointVenteNom, logout, isAdmin } = useAuth();
   const { theme, toggleTheme } = useTheme();
+  const { settings } = useSettings();
   const [notifOpen, setNotifOpen] = useState(false);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const dropdownRef = useRef<HTMLDivElement>(null);
@@ -109,6 +111,22 @@ export default function Header({ onMenuClick }: HeaderProps) {
           <Menu className="w-5 h-5" />
         </button>
 
+        {/* Logo + nom de l'entreprise (paramètres Identité & logo) */}
+        <Link
+          href="/"
+          className="flex lg:hidden items-center gap-2.5 min-w-0 shrink-0"
+          title={settings.companyName || 'SIDIBE SERVICES'}
+        >
+          <img
+            src={settings.logoUrl || '/img/logo.jpeg'}
+            alt={settings.companyName || 'Logo SIDIBE SERVICES'}
+            className="w-9 h-9 object-cover border border-amber-500/30"
+          />
+          <span className="hidden sm:block text-sm font-black text-white truncate max-w-[150px]">
+            {settings.companyName || 'SIDIBE SERVICES'}
+          </span>
+        </Link>
+
         {/* Retour à la page précédente dans l'application */}
         <button
           onClick={() => {
@@ -121,7 +139,7 @@ export default function Header({ onMenuClick }: HeaderProps) {
         >
           <ArrowLeft className="w-5 h-5" />
         </button>
-
+        {/* 
         <div className="relative w-full max-w-md hidden sm:block">
           <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
           <input
@@ -129,7 +147,7 @@ export default function Header({ onMenuClick }: HeaderProps) {
             placeholder="Rechercher un produit, client ou facture..."
             className="w-full pl-10 pr-4 py-2 rounded-xl bg-slate-900/90 border border-slate-800 text-sm text-slate-200 placeholder-slate-500 focus:outline-none focus:border-amber-500/50 focus:ring-1 focus:ring-amber-500/30 transition-all"
           />
-        </div>
+        </div>*/}
       </div>
 
       {/* Right section */}
@@ -142,7 +160,7 @@ export default function Header({ onMenuClick }: HeaderProps) {
           </span>
         </div>
 
-        {/* Quick New Sale */}
+        {/* Quick New Sale 
         <Link href="/pos">
           <motion.button
             whileHover={{ scale: 1.04 }}
@@ -153,7 +171,7 @@ export default function Header({ onMenuClick }: HeaderProps) {
             <span className="hidden sm:inline">Nouvelle Vente (POS)</span>
             <span className="sm:hidden">Caisse</span>
           </motion.button>
-        </Link>
+        </Link> */}
 
         {/* PWA Install Button 
         <InstallAppButton variant="header" />*/}
@@ -242,14 +260,14 @@ export default function Header({ onMenuClick }: HeaderProps) {
           </AnimatePresence>
         </div>
 
-        {/* Theme Toggle (Dark / Light) */}
+        {/* Theme Toggle (Dark / Light)
         <button
           onClick={toggleTheme}
           title={theme === 'dark' ? 'Passer en Mode Clair' : 'Passer en Mode Sombre'}
           className="p-2 rounded-xl bg-slate-900 border border-slate-800 text-slate-400 hover:text-amber-400 hover:bg-slate-800 transition-colors"
         >
           {theme === 'dark' ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4 text-indigo-400" />}
-        </button>
+        </button> */}
 
         {/* Paramètres Link */}
         <Link

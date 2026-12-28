@@ -465,10 +465,10 @@ export default function LoginPage() {
                 animate={{ scale: 1, rotate: 0 }}
                 transition={{ duration: 0.8, type: 'spring', delay: 0.2 }}
                 whileHover={{ scale: 1.08, rotate: 5 }}
-                className="relative w-24 h-24 sm:w-28 sm:h-28 rounded-3xl overflow-hidden border-2 border-amber-500/50 bg-gradient-to-br from-amber-500/20 to-amber-600/5 flex items-center justify-center shadow-2xl shadow-amber-500/30 mb-4"
+                className="relative w-24 h-24 sm:w-28 sm:h-28 overflow-hidden border-2 border-amber-500/50 bg-gradient-to-br from-amber-500/20 to-amber-600/5 flex items-center justify-center shadow-2xl shadow-amber-500/30 mb-4"
               >
                 <motion.div
-                  className="absolute inset-0 rounded-3xl bg-amber-400/20"
+                  className="absolute inset-0 bg-amber-400/20"
                   animate={{ scale: [1, 1.2, 1], opacity: [0.4, 0.8, 0.4] }}
                   transition={{ duration: 3, repeat: Infinity, ease: 'easeInOut' }}
                 />

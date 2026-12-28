@@ -200,7 +200,7 @@ export async function generatePayslipPdfDoc(
 
   doc.setFillColor(248, 250, 252);
   doc.setDrawColor(226, 232, 240);
-  doc.roundedRect(logoX, logoY, logoSize, logoSize, 2, 2, 'FD');
+  doc.rect(logoX, logoY, logoSize, logoSize, 'FD');
   try {
     doc.addImage(logo.dataUrl, logo.format, logoX + 1.2, logoY + 1.2, logoSize - 2.4, logoSize - 2.4);
   } catch {

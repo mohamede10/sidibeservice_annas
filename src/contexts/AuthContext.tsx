@@ -1,12 +1,13 @@
 'use client';
 
 import React, { createContext, useContext, useState, useEffect } from 'react';
+import { resolvePermissions } from '@/lib/permissions';
 
 export interface UserSession {
   id: number;
   nom: string;
   login: string;
-  role: 'ADMIN' | 'GERANT' | 'VENDEUR';
+  role: 'ADMIN' | 'GERANT' | 'VENDEUR' | 'MAGASINIER';
   profil?: string;
   ville?: string;
   adresse?: string;
@@ -17,6 +18,7 @@ export interface UserSession {
   boutiqueVille?: string;
   boutiqueAdresse?: string;
   boutiqueTelephone?: string;
+  permissions?: string[] | string | null;
 }
 
 interface AuthContextType {
@@ -30,7 +32,10 @@ interface AuthContextType {
   isAdmin: boolean;
   isVendeur: boolean;
   isGerant: boolean;
+  isMagasinier: boolean;
   canManageProducts: boolean;
+  hasPermission: (key: string) => boolean;
+  canCreateProducts: boolean;
   impersonatedBy: UserSession | null;
   impersonate: (target: UserSession) => void;
   stopImpersonation: () => void;
@@ -164,7 +169,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const isAdmin = user?.role === 'ADMIN';
   const isGerant = user?.role === 'GERANT';
   const isVendeur = user?.role === 'VENDEUR';
+  const isMagasinier = user?.role === 'MAGASINIER';
   const canManageProducts = isAdmin || isGerant;
+  const canCreateProducts = canManageProducts || isMagasinier;
+
+  const permissions = resolvePermissions(user?.role, user?.permissions);
+  const hasPermission = (key: string) => isAdmin || permissions.includes(key);
 
   return (
     <AuthContext.Provider
@@ -179,7 +189,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         isAdmin,
         isVendeur,
         isGerant,
+        isMagasinier,
         canManageProducts,
+        canCreateProducts,
+        hasPermission,
         impersonatedBy,
         impersonate,
         stopImpersonation,

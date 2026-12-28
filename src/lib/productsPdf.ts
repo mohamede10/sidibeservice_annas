@@ -265,7 +265,7 @@ export async function generateProductsPdfDoc(options: ProductsPdfOptions): Promi
   const logo = await resolveLogoForPdf(company?.logoUrl);
   doc.setFillColor(248, 250, 252);
   doc.setDrawColor(226, 232, 240);
-  doc.roundedRect(marginX, 14.5, 19, 19, 2, 2, 'FD');
+  doc.rect(marginX, 14.5, 19, 19, 'FD');
   try {
     doc.addImage(logo.dataUrl, logo.format, marginX + 1, 15.5, 17, 17);
   } catch {

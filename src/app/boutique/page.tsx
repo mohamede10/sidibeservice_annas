@@ -468,8 +468,8 @@ export default function BoutiqueVitrinePage() {
         <div className="w-full px-3 sm:px-5 lg:px-6 py-3.5 flex items-center justify-between gap-4">
           {/* Logo et Nom de l'Enseigne */}
           <Link href="/boutique" className="flex items-center gap-3 group">
-            <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-2xl bg-gradient-to-br from-amber-400 via-amber-500 to-yellow-600 p-0.5 shadow-lg shadow-amber-500/20 group-hover:scale-105 transition-transform">
-              <div className="w-full h-full bg-[#0b101b] rounded-[14px] flex items-center justify-center overflow-hidden">
+            <div className="w-10 h-10 sm:w-11 sm:h-11 bg-gradient-to-br from-amber-400 via-amber-500 to-yellow-600 p-0.5 shadow-lg shadow-amber-500/20 group-hover:scale-105 transition-transform">
+              <div className="w-full h-full bg-[#0b101b] flex items-center justify-center overflow-hidden">
                 <img
                   src={settings.logoUrl || '/img/logo.jpeg'}
                   alt={settings.companyName || 'Logo SIDIBE SERVICES'}

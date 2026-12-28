@@ -8,17 +8,12 @@ import {
   LayoutDashboard,
   ShoppingCart,
   Package,
-  Receipt,
   Users,
-  CreditCard,
   Truck,
   BarChart3,
   ChevronRight,
   ChevronLeft,
   ShieldCheck,
-  ArrowLeftRight,
-  Wallet,
-  TrendingDown,
   Store,
   Banknote,
   ShoppingBag,
@@ -27,6 +22,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { useSettings } from '@/contexts/SettingsContext';
+import { ROUTE_PERMISSIONS } from '@/lib/permissions';
 
 interface SidebarProps {
   isOpen: boolean;
@@ -37,24 +33,15 @@ interface SidebarProps {
 
 const navItems = [
   { href: '/', label: 'Tableau de Bord', icon: LayoutDashboard, badge: null, section: 'main' },
-  { href: '/boutique', label: 'Boutique Vitrine', icon: Store, badge: 'En ligne', section: 'main' },
-  { href: '/commandes', label: 'Commandes', icon: ShoppingBag, badge: 'À valider', section: 'main' },
-  { href: '/pos', label: 'Caisse & Vente POS', icon: ShoppingCart, badge: 'Direct', section: 'main' },
+  { href: '/pos', label: 'Nouvelle Facture', icon: ShoppingCart, badge: '', section: 'main' },
   { href: '/produits', label: 'Produits & Stocks', icon: Package, badge: null, section: 'main' },
-  { href: '/transferts', label: 'Transferts Stock', icon: ArrowLeftRight, badge: 'Inter-mag', section: 'main' },
-  { href: '/ventes', label: 'Historique Factures', icon: Receipt, badge: null, section: 'main' },
-  { href: '/dettes', label: 'Dettes & Crédits', icon: CreditCard, badge: 'Suivi', section: 'main' },
-  { href: '/clients', label: 'Clients & Tiers', icon: Users, badge: null, section: 'main' },
+  { href: '/clients', label: 'Gestions des Tiers', icon: Users, badge: null, section: 'main' },
   { href: '/achats', label: 'Achats Fournisseurs', icon: Truck, badge: null, section: 'main' },
-  { href: '/depenses', label: 'Dépenses & Charges', icon: TrendingDown, badge: null, section: 'main' },
-  { href: '/virements', label: 'Caisse de Virement', icon: Banknote, badge: 'Espèces', section: 'main' },
+  { href: '/banque-caisse', label: 'Banque & Caisse', icon: Banknote, badge: '', section: 'main' },
   { href: '/rapports', label: 'Rapports & Finances', icon: BarChart3, badge: null, section: 'main' },
+  { href: '/boutique', label: 'Boutique en Ligne', icon: Store, badge: '', section: 'main' },
+  { href: '/commandes', label: 'Commandes en Ligne', icon: ShoppingBag, badge: '', section: 'main' },
   { href: '/parametres', label: 'Paramètres', icon: Settings, badge: null, section: 'main' },
-];
-
-// Boutiques & Dépôts et Utilisateurs & Rôles sont désormais accessibles depuis /parametres
-const adminNavItems = [
-  { href: '/salaires', label: 'Salaires Vendeurs', icon: Wallet, badge: 'RH', section: 'admin' },
 ];
 
 type AlertCounts = {
@@ -73,12 +60,21 @@ const emptyAlertCounts: AlertCounts = {
   dettes: 0,
 };
 
+// Pages accessibles via les boutons intégrés dans un autre menu :
+// le menu parent reste actif lorsqu'on est sur ces pages.
+const CHILD_ROUTES: Record<string, string[]> = {
+  '/produits': ['/transferts', '/mouvements-stock'],
+  '/pos': ['/ventes', '/dettes'],
+  '/banque-caisse': ['/virements', '/depenses', '/salaires'],
+};
+
 function countForHref(href: string, counts: AlertCounts): number {
   switch (href) {
     case '/':
       return counts.commandes + counts.virements + counts.transferts + counts.produits + counts.dettes;
     case '/commandes':
       return counts.commandes;
+    case '/banque-caisse':
     case '/virements':
       return counts.virements;
     case '/transferts':
@@ -94,7 +90,7 @@ function countForHref(href: string, counts: AlertCounts): number {
 
 export default function Sidebar({ isOpen, setIsOpen, hidden = false, onHide }: SidebarProps) {
   const pathname = usePathname();
-  const { user, isAdmin, isGerant, activePointVenteNom, activePointVenteId } = useAuth();
+  const { user, isAdmin, activePointVenteNom, activePointVenteId, hasPermission } = useAuth();
   const { settings } = useSettings();
   const [alertCounts, setAlertCounts] = useState<AlertCounts>(emptyAlertCounts);
 
@@ -130,18 +126,29 @@ export default function Sidebar({ isOpen, setIsOpen, hidden = false, onHide }: S
 
   const displayName = user?.nom?.split(' ')[0] || 'Admin';
   const displayInitial = displayName[0]?.toUpperCase() || 'A';
-  const roleLabel = user?.role === 'ADMIN' ? 'Admin Global' : user?.role === 'GERANT' ? 'Gérant' : 'Vendeur';
+  const roleLabel =
+    user?.role === 'ADMIN'
+      ? 'Admin Global'
+      : user?.role === 'GERANT'
+        ? 'Gérant'
+        : user?.role === 'MAGASINIER'
+          ? 'Magasinier'
+          : 'Vendeur';
 
-  // Les vendeurs ne doivent pas voir le menu Achats Fournisseurs
+  // Menu filtré selon les droits d'accès attribués à l'utilisateur
   const visibleNavItems = navItems.filter((item) => {
-    if (item.href === '/achats' && !isAdmin && !isGerant) {
-      return false;
-    }
-    return true;
+    const droit = ROUTE_PERMISSIONS[item.href];
+    return !droit || hasPermission(droit);
   });
 
+
   const renderNavItem = (item: (typeof navItems)[0]) => {
-    const isActive = pathname === item.href || (item.href !== '/' && pathname.startsWith(item.href));
+    const isActive =
+      pathname === item.href ||
+      (item.href !== '/' && pathname.startsWith(item.href)) ||
+      (CHILD_ROUTES[item.href] || []).some(
+        (chemin) => pathname === chemin || pathname.startsWith(chemin)
+      );
     const Icon = item.icon;
     const alertCount = countForHref(item.href, alertCounts);
     const hasAlert = alertCount > 0;
@@ -279,7 +286,7 @@ export default function Sidebar({ isOpen, setIsOpen, hidden = false, onHide }: S
           <div className={`flex items-center ${hidden ? 'justify-center' : 'justify-between'} gap-2`}>
             <Link href="/" className={`flex items-center ${hidden ? 'justify-center' : 'gap-3'} group min-w-0`} onClick={() => setIsOpen(false)} title={settings.companyName || 'SIDIBE SERVICES'}>
               <div
-                className="relative w-11 h-11 rounded-2xl overflow-hidden flex items-center justify-center shadow-lg transition-all border shrink-0"
+                className="relative w-11 h-11 overflow-hidden flex items-center justify-center shadow-lg transition-all border shrink-0"
                 style={{
                   backgroundColor: 'var(--ui-accent-soft-bg)',
                   borderColor: 'var(--ui-accent-border)',
@@ -343,19 +350,7 @@ export default function Sidebar({ isOpen, setIsOpen, hidden = false, onHide }: S
         <div className={`flex-1 ${hidden ? 'px-2' : 'px-4'} py-4 space-y-1 overflow-y-auto`}>
           {visibleNavItems.map(renderNavItem)}
 
-          {(isAdmin || isGerant) && (
-            <>
-              {!hidden && (
-                <div className="pt-3 pb-1">
-                  <p className="text-[10px] font-bold text-slate-600 uppercase tracking-widest px-1">
-                    Administration
-                  </p>
-                </div>
-              )}
-              {hidden && <div className="pt-2" />}
-              {adminNavItems.map(renderNavItem)}
-            </>
-          )}
+
         </div>
 
         {/* User Footer */}

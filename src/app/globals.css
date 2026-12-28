@@ -326,3 +326,95 @@ input[type='number'] {
   -moz-appearance: textfield;
   appearance: textfield;
 }
+
+/* Fond de l'application choisi par l'utilisateur */
+.bg-app {
+  background: var(--app-bg, #090d16);
+  background-attachment: fixed;
+}
+
+/* Impression du rapport financier (Rapports & Finances) */
+.rapport-print-header {
+  display: none;
+}
+
+@media print {
+  html,
+  body {
+    background: #ffffff !important;
+  }
+  body * {
+    visibility: hidden;
+  }
+  .rapports-print,
+  .rapports-print * {
+    visibility: visible;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  .rapports-print {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100%;
+    padding: 14px;
+    background: #ffffff !important;
+    color: #0f172a !important;
+    z-index: 9999;
+  }
+  .rapports-print .rapport-print-header {
+    display: block !important;
+    visibility: visible !important;
+  }
+  .rapports-print .rapport-print-header > div {
+    border-bottom-color: #f59e0b !important;
+  }
+  .rapports-print .rapport-print-header img {
+    border-color: #f59e0b !important;
+  }
+  .rapports-print * {
+    color: #0f172a;
+    border-color: #cbd5e1 !important;
+    box-shadow: none !important;
+    text-shadow: none !important;
+  }
+  /* Couleurs de texte lisibles sur fond clair */
+  .rapports-print .text-white { color: #0f172a !important; }
+  .rapports-print .text-slate-300,
+  .rapports-print .text-slate-400,
+  .rapports-print .text-slate-500 { color: #475569 !important; }
+  .rapports-print .text-amber-300,
+  .rapports-print .text-amber-400,
+  .rapports-print .text-gold-gradient { color: #b45309 !important; }
+  .rapports-print .text-emerald-400,
+  .rapports-print .text-green-400 { color: #047857 !important; }
+  .rapports-print .text-rose-400,
+  .rapports-print .text-red-400 { color: #be123c !important; }
+  .rapports-print .text-blue-400,
+  .rapports-print .text-blue-300 { color: #1d4ed8 !important; }
+  .rapports-print .text-sky-400 { color: #0369a1 !important; }
+  .rapports-print .text-purple-400 { color: #7e22ce !important; }
+  .rapports-print .text-teal-400 { color: #0f766e !important; }
+  .rapports-print .text-orange-400 { color: #c2410c !important; }
+
+  /* Fonds clairs : cartes KPI et blocs sans fond gris */
+  .rapports-print .glass-card,
+  .rapports-print .glass-panel,
+  .rapports-print [class*="bg-slate-"],
+  .rapports-print [class*="bg-[#"],
+  .rapports-print [class*="bg-gradient-to-br"] {
+    background-color: #ffffff !important;
+    background-image: none !important;
+  }
+  .rapports-print table thead,
+  .rapports-print table th {
+    background: #f1f5f9 !important;
+  }
+  .rapports-print .print-hide,
+  .rapports-print .no-print {
+    display: none !important;
+  }
+  .rapports-print .animate-pulse {
+    animation: none !important;
+  }
+}

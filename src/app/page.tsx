@@ -61,7 +61,7 @@ interface BoutiqueBreakdown {
 }
 
 export default function DashboardPage() {
-  const { user, isAdmin, isVendeur, activePointVenteId, activePointVenteNom, setActivePointVente } = useAuth();
+  const { user, isAdmin, isVendeur, activePointVenteId, activePointVenteNom, setActivePointVente, hasPermission } = useAuth();
 
   const [data, setData] = useState<{
     isFiltered?: boolean;
@@ -305,8 +305,9 @@ export default function DashboardPage() {
       </motion.div>
 
       {/* KPI Cards Grid — 5 CARDS AVEC VALEUR DU STOCK */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
-        {/* Total Sales */}
+      <div className={`grid grid-cols-1 sm:grid-cols-2 gap-4 ${hasPermission('cash_revenue') ? 'lg:grid-cols-5' : 'lg:grid-cols-4'}`}>
+        {/* Total Sales — visible selon le droit cash_revenue */}
+        {hasPermission('cash_revenue') && (
         <motion.div
           initial={{ opacity: 0, y: 15 }}
           animate={{ opacity: 1, y: 0 }}
@@ -331,6 +332,7 @@ export default function DashboardPage() {
             </div>
           </div>
         </motion.div>
+        )}
 
         {/* Total Collected */}
         <motion.div

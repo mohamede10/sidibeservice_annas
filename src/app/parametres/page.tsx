@@ -4,6 +4,7 @@ import React, { useState, useRef, useEffect } from 'react';
 import Link from 'next/link';
 import {
   Settings,
+  Calendar,
   Sun,
   Moon,
   Image as ImageIcon,
@@ -50,6 +51,7 @@ import {
   normalizeHexColor,
   UI_COLOR_PRESETS,
 } from '@/lib/themeColors';
+import { APP_BACKGROUNDS } from '@/lib/backgrounds';
 
 // ─── Toggle Switch Component ──────────────────────────────────────────────────
 function ToggleSwitch({
@@ -173,9 +175,9 @@ const MENU_GROUPES: Array<{
 ];
 
 export default function ParametresPage() {
-  const { user, isAdmin } = useAuth();
-  const { theme, setTheme } = useTheme();
-  const { settings, updateSettings, applySettings, refreshSettings } = useSettings();
+  const { user, isAdmin, isMagasinier } = useAuth();
+  const { theme, setTheme, backgroundId, setBackground } = useTheme();
+  const { settings, updateSettings, applySettings, refreshSettings, saveUserColors } = useSettings();
   const { showSuccess, showError, showWarning } = useToast();
   const [activeMenu, setActiveMenu] = useState<MenuId>('theme');
 
@@ -208,6 +210,8 @@ export default function ParametresPage() {
 
   // ── Stock & Commerce
   const [seuilStockFaible, setSeuilStockFaible] = useState(5);
+  const [alerteImpayeJours, setAlerteImpayeJours] = useState(30);
+  const [alerteAcompteJours, setAlerteAcompteJours] = useState(30);
   const [devise, setDevise] = useState('GNF');
   const [symboleDevise, setSymboleDevise] = useState('GNF');
   const [tvaTaux, setTvaTaux] = useState(18);
@@ -247,6 +251,8 @@ export default function ParametresPage() {
     setSmtpFrom(settings.smtpFrom || '');
     setAdminEmailNotif(settings.adminEmailNotif || '');
     setSeuilStockFaible(settings.seuilStockFaible ?? 5);
+    setAlerteImpayeJours(settings.alerteImpayeJours ?? 30);
+    setAlerteAcompteJours(settings.alerteAcompteJours ?? 30);
     setDevise(settings.devise || 'GNF');
     setSymboleDevise(settings.symboleDevise || 'GNF');
     setTvaTaux(settings.tvaTaux ?? 18);
@@ -472,7 +478,15 @@ export default function ParametresPage() {
     e.preventDefault();
     try {
       setSavingCommerce(true);
-      const ok = await updateSettings({ seuilStockFaible, devise, symboleDevise, tvaTaux, tvaActive });
+      const ok = await updateSettings({
+        seuilStockFaible,
+        alerteImpayeJours,
+        alerteAcompteJours,
+        devise,
+        symboleDevise,
+        tvaTaux,
+        tvaActive,
+      });
       if (ok) showSuccess('Paramètres commerciaux enregistrés.', 'Commerce');
       else showError('Erreur lors de la sauvegarde.', 'Erreur');
     } finally {
@@ -509,16 +523,22 @@ export default function ParametresPage() {
     e.preventDefault();
     try {
       setSavingColors(true);
-      const ok = await updateSettings({
+      const couleurs = {
         tabColor: normalizeHexColor(tabColor, DEFAULT_UI_THEME_COLORS.tabColor),
         buttonColor: normalizeHexColor(buttonColor, DEFAULT_UI_THEME_COLORS.buttonColor),
         accentColor: normalizeHexColor(accentColor, DEFAULT_UI_THEME_COLORS.accentColor),
         sidebarBgColor,
-      });
-      if (ok) {
-        showSuccess("Les couleurs des onglets, boutons et de l'interface ont été enregistrées.", 'Couleurs mises à jour');
+      };
+      if (isAdmin) {
+        const ok = await updateSettings(couleurs);
+        if (ok) {
+          showSuccess("Les couleurs des onglets, boutons et de l'interface ont été enregistrées pour tout le monde.", 'Couleurs mises à jour');
+        } else {
+          showError('Erreur lors de la sauvegarde des couleurs.', 'Erreur');
+        }
       } else {
-        showError('Erreur lors de la sauvegarde des couleurs.', 'Erreur');
+        saveUserColors(couleurs);
+        showSuccess('Ces couleurs sont appliquées uniquement à votre compte.', 'Couleurs mises à jour');
       }
     } finally {
       setSavingColors(false);
@@ -532,11 +552,16 @@ export default function ParametresPage() {
       setButtonColor(DEFAULT_UI_THEME_COLORS.buttonColor);
       setAccentColor(DEFAULT_UI_THEME_COLORS.accentColor);
       setSidebarBgColor(DEFAULT_UI_THEME_COLORS.sidebarBgColor);
-      const ok = await updateSettings({ ...DEFAULT_UI_THEME_COLORS });
-      if (ok) {
-        showSuccess('Les couleurs par défaut (Or Royal) ont été rétablies.', 'Couleurs réinitialisées');
+      if (isAdmin) {
+        const ok = await updateSettings({ ...DEFAULT_UI_THEME_COLORS });
+        if (ok) {
+          showSuccess('Les couleurs par défaut (Or Royal) ont été rétablies pour tout le monde.', 'Couleurs réinitialisées');
+        } else {
+          showError('Erreur lors de la réinitialisation des couleurs.', 'Erreur');
+        }
       } else {
-        showError('Erreur lors de la réinitialisation des couleurs.', 'Erreur');
+        saveUserColors({ ...DEFAULT_UI_THEME_COLORS });
+        showSuccess('Vos couleurs personnelles ont été réinitialisées.', 'Couleurs réinitialisées');
       }
     } finally {
       setSavingColors(false);
@@ -653,7 +678,7 @@ export default function ParametresPage() {
         <div className="px-4 py-2 rounded-2xl bg-slate-950/80 border border-slate-800 text-right">
           <span className="text-[10px] text-slate-400 block uppercase font-bold">Rôle actif</span>
           <span className="text-xs font-bold text-amber-400">
-            {isAdmin ? '👑 Admin Global' : '🛒 Vendeur'}
+            {isAdmin ? '👑 Admin Global' : isMagasinier ? '🏭 Magasinier' : '🛒 Vendeur'}
           </span>
         </div>
       </div>
@@ -735,11 +760,47 @@ export default function ParametresPage() {
               <div className="h-1.5 w-4/5 rounded bg-slate-200" />
             </div>
           </div>
+
+          {/* Fond de l'application (propre au compte) */}
+          <div className="pt-4 border-t border-slate-800 space-y-3">
+            <div>
+              <h3 className="text-sm font-bold text-white flex items-center gap-2">
+                <ImageIcon className="w-4 h-4 text-amber-400" />
+                Fond de l&apos;application
+              </h3>
+              <p className="text-[11px] text-slate-400 mt-1">
+                Choisissez le fond qui vous convient : il est enregistré uniquement pour votre compte.
+              </p>
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+              {APP_BACKGROUNDS.map((fond) => (
+                <button
+                  key={fond.id}
+                  type="button"
+                  onClick={() => {
+                    setBackground(fond.id);
+                    showSuccess(`Fond « ${fond.label} » appliqué.`, 'Thème');
+                  }}
+                  className={`p-3 rounded-2xl border-2 text-left transition-all ${
+                    backgroundId === fond.id
+                      ? 'border-amber-400 ring-2 ring-amber-400/30'
+                      : 'border-slate-800 hover:border-slate-600'
+                  }`}
+                >
+                  <span
+                    className="block h-12 rounded-xl border border-white/10 mb-2"
+                    style={{ background: fond.css.replace('#090d16', '#151b2b') }}
+                  />
+                  <span className="text-[11px] font-bold text-white">{fond.label}</span>
+                </button>
+              ))}
+            </div>
+          </div>
         </div>
       </section>
 
-      {/* ─── SECTIONS ADMIN UNIQUEMENT ───────────────────────────────────────── */}
-      {isAdmin ? (
+      {/* ─── SECTIONS ADMIN + PERSONNALISATION THÈME (accessible aux vendeurs) ─── */}
+      {(isAdmin || activeMenu === 'theme') ? (
         <>
           {/* ════════════════════════════════════════════════════════════════════
               SECTION 1 BIS : COULEURS DES ONGLETS, BOUTONS & INTERFACE (ADMIN)
@@ -748,8 +809,10 @@ export default function ParametresPage() {
             <SectionHeader
               icon={Palette}
               title="Couleurs des Onglets, Boutons & Interface"
-              subtitle="Personnalisez en direct les couleurs des onglets de navigation, boutons principaux et accents pour toute l'application."
-              badge="Admin"
+              subtitle={isAdmin
+                ? "Personnalisez en direct les couleurs des onglets de navigation, boutons principaux et accents pour toute l'application."
+                : "Personnalisez les couleurs de votre interface : ces réglages sont enregistrés uniquement pour votre compte."}
+              badge={isAdmin ? 'Admin' : 'Personnel'}
             />
 
             <form onSubmit={handleSaveColors} className="space-y-6">
@@ -1108,14 +1171,14 @@ export default function ParametresPage() {
               {/* Aperçu logo */}
               <div className="flex flex-col items-center text-center p-6 rounded-2xl bg-slate-900/80 border border-slate-800">
                 <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wide mb-3">Aperçu du Logo</span>
-                <div className="relative w-28 h-28 rounded-3xl overflow-hidden border-2 border-amber-500/40 p-1 bg-gradient-to-br from-amber-500/20 to-transparent shadow-xl shadow-amber-500/10 mb-3">
+                <div className="relative w-28 h-28 overflow-hidden border-2 border-amber-500/40 p-1 bg-gradient-to-br from-amber-500/20 to-transparent shadow-xl shadow-amber-500/10 mb-3">
                   <img
                     src={logoPreview || settings.logoUrl || '/img/logo.jpeg'}
                     alt="Logo Entreprise"
                     onError={(e) => {
                       (e.currentTarget as HTMLImageElement).src = '/img/logo.jpeg';
                     }}
-                    className="w-full h-full object-cover rounded-2xl"
+                    className="w-full h-full object-cover"
                   />
                 </div>
                 <p className="text-xs font-bold text-white">{settings.companyName || 'SIDIBE SERVICES'}</p>
@@ -1429,6 +1492,45 @@ export default function ParametresPage() {
                 </p>
               </div>
 
+              {/* Alertes de créances */}
+              <div className="p-5 rounded-2xl border border-slate-700 space-y-4">
+                <h3 className="text-sm font-bold text-white flex items-center gap-2">
+                  <Calendar className="w-4 h-4 text-amber-400" />
+                  <span>Alertes des factures en retard</span>
+                </h3>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-400 mb-1">
+                      Factures impayées après (jours)
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={365}
+                      value={alerteImpayeJours}
+                      onChange={(e) => setAlerteImpayeJours(Number(e.target.value))}
+                      className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-amber-500 transition-all"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-400 mb-1">
+                      Acomptes « Commencer » après (jours)
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={365}
+                      value={alerteAcompteJours}
+                      onChange={(e) => setAlerteAcompteJours(Number(e.target.value))}
+                      className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-amber-500 transition-all"
+                    />
+                  </div>
+                </div>
+                <p className="text-xs text-slate-400">
+                  Ces délais alimentent les alertes de la page « Dettes &amp; créances » (factures impayées et acomptes en retard).
+                </p>
+              </div>
+
               {/* Devise */}
               <div className="p-5 rounded-2xl border border-slate-700 space-y-4">
                 <h3 className="text-sm font-bold text-white flex items-center gap-2">
@@ -1662,14 +1764,14 @@ export default function ParametresPage() {
               </div>
             </div>
             <div className="flex items-center gap-4 p-4 rounded-2xl bg-slate-900/60 border border-slate-800">
-              <div className="w-14 h-14 rounded-2xl overflow-hidden border border-amber-500/30 p-0.5 bg-black">
+              <div className="w-14 h-14 overflow-hidden border border-amber-500/30 p-0.5 bg-black">
                 <img
                   src={settings.logoUrl || '/img/logo.jpeg'}
                   alt="Logo Officiel"
                   onError={(e) => {
                     (e.currentTarget as HTMLImageElement).src = '/img/logo.jpeg';
                   }}
-                  className="w-full h-full object-cover rounded-xl"
+                  className="w-full h-full object-cover"
                 />
               </div>
               <div>

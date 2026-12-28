@@ -27,6 +27,7 @@ import {
   Truck,
   Receipt,
   ShoppingCart,
+  ArrowLeftRight,
   ArrowDownToLine,
   FileText,
   History,
@@ -80,7 +81,8 @@ interface Produit {
 }
 
 export default function ProduitsPage() {
-  const { canManageProducts, isAdmin, isGerant, isVendeur, user, activePointVenteId } = useAuth();
+  const { canManageProducts, canCreateProducts, isAdmin, isGerant, isVendeur, user, activePointVenteId, hasPermission } = useAuth();
+  const peutCreerProduit = canCreateProducts && hasPermission('products_create');
   const { settings } = useSettings();
   const { showSuccess, showError, showWarning } = useToast();
 
@@ -353,8 +355,8 @@ export default function ProduitsPage() {
   // Création produit (Admin & Gérant uniquement) - supporte plusieurs produits
   const handleCreateProduct = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!canManageProducts) {
-      showError("Action non autorisée. Seuls l'Administrateur et le Gérant peuvent ajouter des produits.", 'Accès refusé');
+    if (!canCreateProducts) {
+      showError("Action non autorisée. Seuls l'Administrateur, le Gérant et le Magasinier peuvent ajouter des produits.", 'Accès refusé');
       return;
     }
 
@@ -768,6 +770,16 @@ export default function ProduitsPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
+          {hasPermission('transfers') && (
+            <Link
+              href="/transferts"
+              className="flex items-center gap-2 px-4 py-3 rounded-2xl bg-slate-900 border border-slate-700 text-slate-200 hover:text-white hover:border-amber-500/50 transition-colors text-sm font-semibold"
+            >
+              <ArrowLeftRight className="w-4 h-4 text-amber-400" />
+              <span>Transferts Stock</span>
+              <span className="text-[10px] font-bold text-slate-500">Inter-mag</span>
+            </Link>
+          )}
           <Link
             href="/mouvements-stock"
             className="flex items-center gap-2 px-4 py-3 rounded-2xl bg-slate-900 border border-slate-700 text-slate-200 hover:text-white hover:border-amber-500/50 transition-colors text-sm font-semibold"
@@ -804,8 +816,8 @@ export default function ProduitsPage() {
             <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
           </button>
 
-          {/* Bouton visible UNIQUEMENT pour Admin et Gérant */}
-          {canManageProducts ? (
+          {/* Bouton visible pour Admin, Gérant et Magasinier */}
+          {peutCreerProduit ? (
             <motion.button
               whileHover={{ scale: 1.03 }}
               whileTap={{ scale: 0.97 }}
@@ -832,11 +844,11 @@ export default function ProduitsPage() {
       </div>
 
       {/* Avertissement pour les vendeurs */}
-      {!canManageProducts && (
+      {!canCreateProducts && (
         <div className="p-3.5 rounded-2xl bg-amber-500/10 border border-amber-500/20 text-xs text-amber-300/90 flex items-center gap-2.5">
           <ShieldAlert className="w-4 h-4 text-amber-400 flex-shrink-0" />
           <span>
-            <strong>Accès Restreint :</strong> Seuls l&apos;Administrateur et le Gérant ont l&apos;autorisation d&apos;ajouter, modifier ou supprimer des articles du catalogue. En tant que vendeur, vous pouvez consulter les articles et leurs stocks pour vos ventes.
+            <strong>Accès Restreint :</strong> Seuls l&apos;Administrateur, le Gérant et le Magasinier peuvent ajouter des articles. La modification et la suppression restent réservées à l&apos;Administrateur et au Gérant.
           </span>
         </div>
       )}
@@ -1186,9 +1198,9 @@ export default function ProduitsPage() {
       </div>
 
       {/* =========================================================================
-          MODAL: AJOUT PRODUIT (Admin & Gérant uniquement)
+          MODAL: AJOUT PRODUIT (Admin, Gérant et Magasinier)
       ========================================================================= */}
-      {canManageProducts && (
+      {peutCreerProduit && (
         <AnimatedModal
           isOpen={isAddModalOpen}
           onClose={() => setIsAddModalOpen(false)}

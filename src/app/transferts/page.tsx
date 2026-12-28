@@ -92,7 +92,7 @@ type ProductPick = {
 };
 
 export default function TransfertsPage() {
-  const { user, isAdmin, isGerant, activePointVenteId } = useAuth();
+  const { user, isAdmin, isGerant, activePointVenteId, hasPermission } = useAuth();
   const { showSuccess, showError, showWarning } = useToast();
 
   const [transferts, setTransferts] = useState<Transfert[]>([]);
@@ -516,6 +516,17 @@ export default function TransfertsPage() {
       </span>
     );
   };
+
+  if (!hasPermission('transfers')) {
+    return (
+      <div className="glass-panel p-8 rounded-3xl border border-rose-500/30 text-center space-y-2">
+        <h1 className="text-xl font-black text-white">Accès réservé</h1>
+        <p className="text-sm text-slate-400">
+          Vous n&apos;avez pas le droit d&apos;effectuer des transferts de stock. Demandez à l&apos;administrateur de vous accorder l&apos;accès.
+        </p>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-6">

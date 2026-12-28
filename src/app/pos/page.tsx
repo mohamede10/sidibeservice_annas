@@ -1,6 +1,7 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
+import Link from 'next/link';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Search,
@@ -131,7 +132,7 @@ export default function PosPage() {
     };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  const { user, activePointVenteId, activePointVenteNom, isVendeur, isAdmin, isGerant, setActivePointVente } = useAuth();
+  const { user, activePointVenteId, activePointVenteNom, isVendeur, isAdmin, isGerant, setActivePointVente, hasPermission } = useAuth();
   const [pointsDeVente, setPointsDeVente] = useState<Array<{ id: number; nom: string; ville?: string }>>([]);
   const { settings } = useSettings();
 
@@ -150,6 +151,11 @@ export default function PosPage() {
 
   // Cart & Client state
   const [cart, setCart] = useState<CartItem[]>([]);
+  const [hydratedCartKey, setHydratedCartKey] = useState<string | null>(null);
+  const draftTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const loadedDraftRef = useRef<string | null>(null);
+  const draftLoadDoneRef = useRef(false);
+  const cartStorageKey = `sidibe_pos_cart_${user?.id || 'invite'}_${targetPointVenteId ?? 'global'}`;
   const [selectedClient, setSelectedClient] = useState<Client | null>(null);
   const [clientSearch, setClientSearch] = useState('');
   const [showClientDropdown, setShowClientDropdown] = useState(false);
@@ -227,6 +233,238 @@ export default function PosPage() {
     }
     loadData();
   }, []);
+
+  // Restauration du panier depuis le stockage local (conservé jusqu'à ce que le vendeur le vide)
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    try {
+      const raw = window.localStorage.getItem(cartStorageKey);
+      if (raw) {
+        const parsed = JSON.parse(raw) as {
+          cart?: CartItem[];
+          clientNom?: string;
+          clientTelephone?: string;
+          clientAdresse?: string;
+          clientEmail?: string;
+          remise?: string;
+        };
+        if (Array.isArray(parsed.cart)) {
+          setCart(parsed.cart.filter((it) => it && it.varianteId && Number(it.quantite) > 0));
+        } else {
+          setCart([]);
+        }
+        if (typeof parsed.clientNom === 'string') setClientNom(parsed.clientNom);
+        if (typeof parsed.clientTelephone === 'string') setClientTelephone(parsed.clientTelephone);
+        if (typeof parsed.clientAdresse === 'string') setClientAdresse(parsed.clientAdresse);
+        if (typeof parsed.clientEmail === 'string') setClientEmail(parsed.clientEmail);
+        if (typeof parsed.remise === 'string') setRemise(parsed.remise);
+      } else {
+        setCart([]);
+      }
+    } catch {
+      setCart([]);
+    }
+    setHydratedCartKey(cartStorageKey);
+  }, [cartStorageKey]);
+
+  // Sauvegarde continue du panier dans le stockage local
+  useEffect(() => {
+    if (hydratedCartKey !== cartStorageKey) return;
+    try {
+      if (cart.length === 0) {
+        window.localStorage.removeItem(cartStorageKey);
+      } else {
+        window.localStorage.setItem(
+          cartStorageKey,
+          JSON.stringify({ cart, clientNom, clientTelephone, clientAdresse, clientEmail, remise })
+        );
+      }
+    } catch {
+      // ignore
+    }
+  }, [cart, clientNom, clientTelephone, clientAdresse, clientEmail, remise, hydratedCartKey, cartStorageKey]);
+
+  // Sauvegarde automatique du panier en brouillon (sans toucher au stock)
+  useEffect(() => {
+    if (hydratedCartKey !== cartStorageKey) return;
+    if (!user?.id) return;
+    if (draftTimerRef.current) clearTimeout(draftTimerRef.current);
+    draftTimerRef.current = setTimeout(() => {
+      const headers = { 'Content-Type': 'application/json' };
+      if (cart.length === 0) {
+        fetch('/api/pos/brouillon', {
+          method: 'DELETE',
+          headers,
+          body: JSON.stringify({
+            vendeurId: user.id,
+            pointVenteId: targetPointVenteId,
+            draftReference: loadedDraftRef.current || undefined,
+          }),
+        }).catch(() => {});
+        return;
+      }
+      fetch('/api/pos/brouillon', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          cartItems: cart,
+          clientId: selectedClient?.id ?? null,
+          nomClient: clientNom || clientSearch || selectedClient?.nom || '',
+          telephoneClient: clientTelephone || selectedClient?.telephone || '',
+          adresseClient: clientAdresse || selectedClient?.adresse || '',
+          emailClient: clientEmail || selectedClient?.email || '',
+          remise: parseFloat(remise) || 0,
+          pointVenteId: targetPointVenteId,
+          vendeurId: user.id,
+          draftReference: loadedDraftRef.current || undefined,
+        }),
+      }).catch(() => {});
+    }, 600);
+    return () => {
+      if (draftTimerRef.current) clearTimeout(draftTimerRef.current);
+    };
+  }, [hydratedCartKey, cartStorageKey, cart, selectedClient, clientNom, clientTelephone, clientAdresse, clientEmail, clientSearch, remise, targetPointVenteId, user?.id]);
+
+  // Reprise d'une facture en brouillon dans le panier (depuis Ventes / Factures)
+  useEffect(() => {
+    if (loading || produits.length === 0) return;
+    if (draftLoadDoneRef.current) return;
+    if (typeof window === 'undefined') return;
+    let raw: string | null = null;
+    try {
+      raw = window.sessionStorage.getItem('sidibe_pos_draft_to_load');
+    } catch {
+      return;
+    }
+    if (!raw) return;
+    draftLoadDoneRef.current = true;
+    try {
+      const draft = JSON.parse(raw) as {
+        venteId?: number;
+        reference?: string;
+        pointVenteId?: number | null;
+        pointVenteNom?: string;
+        clientId?: number | null;
+        nomClient?: string;
+        telephoneClient?: string;
+        remise?: number;
+        modePaiement?: string;
+        lignes?: Array<{
+          produitId?: number | null;
+          varianteId?: number | null;
+          nomProduit: string;
+          varianteInfo?: string | null;
+          quantite: number;
+          prixUnitaire: number;
+          coutUnitaire?: number | null;
+        }>;
+      };
+      window.sessionStorage.removeItem('sidibe_pos_draft_to_load');
+
+      const draftPdvId = draft.pointVenteId ? Number(draft.pointVenteId) : targetPointVenteId;
+      const mappedCart: CartItem[] = [];
+      (draft.lignes || []).forEach((l) => {
+        if (!l.varianteId) return;
+        let foundProduit: Produit | undefined;
+        let foundVariante: Variante | undefined;
+        for (const p of produits) {
+          const v = (p.variantes || []).find((vr) => Number(vr.id) === Number(l.varianteId));
+          if (v) {
+            foundProduit = p;
+            foundVariante = v;
+            break;
+          }
+        }
+        if (!foundProduit && l.produitId != null) {
+          foundProduit = produits.find((p) => Number(p.id) === Number(l.produitId));
+        }
+        if (!foundVariante && foundProduit) {
+          foundVariante = (foundProduit.variantes || []).find((v) => Number(v.id) === Number(l.varianteId));
+        }
+        const prixOriginal = foundVariante ? Number(foundVariante.prix) || 0 : Number(l.prixUnitaire) || 0;
+        const prix = Number(l.prixUnitaire);
+        const sp = foundVariante?.stocksParPoint?.find(
+          (s) => Number(s.pointDeVenteId) === Number(draftPdvId)
+        );
+        const stock = draftPdvId
+          ? (sp ? Number(sp.quantite) || 0 : 0)
+          : (foundVariante ? Number(foundVariante.quantiteStock) || 0 : 0);
+        mappedCart.push({
+          produitId: foundProduit?.id ?? Number(l.produitId) ?? 0,
+          varianteId: Number(l.varianteId),
+          nom: l.nomProduit || foundProduit?.nom || 'Article',
+          taille: foundVariante?.taille,
+          couleur: foundVariante?.couleur,
+          prix: Number.isFinite(prix) ? prix : prixOriginal,
+          prixOriginal,
+          prixPersonnalise: Number.isFinite(prix) && Math.abs(prix - prixOriginal) > 0.01,
+          coutAchat: Number(l.coutUnitaire) || foundVariante?.coutAchat,
+          quantite: Math.max(1, Math.floor(Number(l.quantite) || 1)),
+          stockDisponible: stock,
+        });
+      });
+      if (mappedCart.length === 0) return;
+
+      const clientId = draft.clientId ? Number(draft.clientId) : null;
+      const foundClient =
+        (clientId ? clients.find((c) => Number(c.id) === clientId) : undefined) ||
+        clients.find(
+          (c) =>
+            (draft.telephoneClient && c.telephone === draft.telephoneClient) ||
+            (draft.nomClient && c.nom === draft.nomClient)
+        );
+      const clientToSelect: Client | null =
+        foundClient ||
+        (clientId
+          ? ({
+              id: clientId,
+              nom: draft.nomClient || 'Client',
+              telephone: draft.telephoneClient || '',
+              adresse: '',
+              email: '',
+              soldeDette: 0,
+            } as Client)
+          : null);
+      const nom = draft.nomClient || foundClient?.nom || '';
+      const tel = draft.telephoneClient || foundClient?.telephone || '';
+      const remiseDraft = String(Math.round(Number(draft.remise) || 0));
+
+      if (isAdmin && draftPdvId && draftPdvId !== targetPointVenteId) {
+        try {
+          const draftKey = `sidibe_pos_cart_${user?.id || 'invite'}_${draftPdvId}`;
+          window.localStorage.setItem(
+            draftKey,
+            JSON.stringify({
+              cart: mappedCart,
+              clientNom: nom,
+              clientTelephone: tel,
+              clientAdresse: (foundClient as any)?.adresse || '',
+              clientEmail: (foundClient as any)?.email || '',
+              remise: remiseDraft,
+            })
+          );
+        } catch {
+          // ignore
+        }
+        setActivePointVente(draftPdvId, draft.pointVenteNom);
+      }
+
+      setCart(mappedCart);
+      setSelectedClient(clientToSelect);
+      setClientNom(nom);
+      setClientTelephone(tel);
+      setClientAdresse((foundClient as any)?.adresse || '');
+      setClientEmail((foundClient as any)?.email || '');
+      setClientSearch(nom);
+      setRemise(remiseDraft);
+      if (draft.modePaiement && draft.modePaiement !== 'BROUILLON') {
+        setModePaiement(draft.modePaiement);
+      }
+      loadedDraftRef.current = draft.reference || null;
+    } catch (err) {
+      console.error('Erreur reprise brouillon dans le panier:', err);
+    }
+  }, [loading, produits, clients, targetPointVenteId, isAdmin, user?.id, setActivePointVente]);
 
   // Filtered Products (stricte séparation par boutique pour la vente)
   const filteredProducts = produits.filter((p) => {
@@ -395,6 +633,23 @@ export default function PosPage() {
 
   // Clear cart
   const clearCart = () => {
+    try {
+      window.localStorage.removeItem(cartStorageKey);
+    } catch {
+      // ignore
+    }
+    if (user?.id) {
+      fetch('/api/pos/brouillon', {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          vendeurId: user.id,
+          pointVenteId: targetPointVenteId,
+          draftReference: loadedDraftRef.current || undefined,
+        }),
+      }).catch(() => {});
+    }
+    loadedDraftRef.current = null;
     setCart([]);
     setSelectedClient(null);
     setClientSearch('');
@@ -647,37 +902,57 @@ export default function PosPage() {
             <span className="p-2 rounded-2xl bg-amber-500/20 text-amber-400 border border-amber-500/30">
               <ShoppingCart className="w-6 h-6" />
             </span>
-            Caisse & Point de Vente (POS)
+            Point de Vente 
           </h1>
           <p className="text-slate-400 text-sm mt-1">
             Recherche instantanée des articles, panier direct, modes de réglement et impression de ticket/facture.
           </p>
         </div>
 
-        {(isAdmin || isGerant) && (
-          <div className="min-w-[260px]">
-            {/*<label className="text-xs font-bold text-amber-400 uppercase tracking-wider block mb-1">Boutique de vente</label>*/}
-            <select
-              value={targetPointVenteId ?? ''}
-              onChange={(e) => {
-                const val = e.target.value ? Number(e.target.value) : null;
-                const pdv = pointsDeVente.find((p) => p.id === val);
-                setActivePointVente(val, pdv ? `${pdv.nom}${pdv.ville ? ` (${pdv.ville})` : ''}` : undefined);
-              }}
-              className="w-full px-3 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-sm text-white focus:outline-none focus:border-amber-400 text-yellow-600"
+        <div className="flex flex-wrap items-center gap-3">
+          {hasPermission('invoices_view') && (
+            <Link
+              href="/ventes"
+              className="flex items-center gap-2 px-4 py-3 rounded-2xl bg-slate-900 border border-slate-700 text-slate-200 hover:text-white hover:border-amber-500/50 transition-colors text-sm font-semibold"
             >
-              <option value="">SELECTIONNER UNE BOUTIQUE...</option>
-              {pointsDeVente.map((pdv) => (
-                <option key={pdv.id} value={pdv.id}>
-                  {pdv.nom}{pdv.ville ? ` (${pdv.ville})` : ''}
-                </option>
-              ))}
-            </select>
-            {!targetPointVenteId && (
-              <p className="text-[11px] text-amber-300 mt-1">Sélectionnez la boutique où la vente sera enregistrée.</p>
-            )}
-          </div>
-        )}
+              <Receipt className="w-4 h-4 text-amber-400" />
+              <span>Historique Factures</span>
+            </Link>
+          )}
+          {hasPermission('debts') && (
+            <Link
+              href="/dettes"
+              className="flex items-center gap-2 px-4 py-3 rounded-2xl bg-slate-900 border border-slate-700 text-slate-200 hover:text-white hover:border-amber-500/50 transition-colors text-sm font-semibold"
+            >
+              <CreditCard className="w-4 h-4 text-amber-400" />
+              <span>Dettes &amp; Crédits</span>
+            </Link>
+          )}
+          {(isAdmin || isGerant) && (
+            <div className="min-w-[260px]">
+              {/*<label className="text-xs font-bold text-amber-400 uppercase tracking-wider block mb-1">Boutique de vente</label>*/}
+              <select
+                value={targetPointVenteId ?? ''}
+                onChange={(e) => {
+                  const val = e.target.value ? Number(e.target.value) : null;
+                  const pdv = pointsDeVente.find((p) => p.id === val);
+                  setActivePointVente(val, pdv ? `${pdv.nom}${pdv.ville ? ` (${pdv.ville})` : ''}` : undefined);
+                }}
+                className="w-full px-3 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-sm text-white focus:outline-none focus:border-amber-400 text-yellow-600"
+              >
+                <option value="">SELECTIONNER UNE BOUTIQUE...</option>
+                {pointsDeVente.map((pdv) => (
+                  <option key={pdv.id} value={pdv.id}>
+                    {pdv.nom}{pdv.ville ? ` (${pdv.ville})` : ''}
+                  </option>
+                ))}
+              </select>
+              {!targetPointVenteId && (
+                <p className="text-[11px] text-amber-300 mt-1">Sélectionnez la boutique où la vente sera enregistrée.</p>
+              )}
+            </div>
+          )}
+        </div>
       </div>
 
       {/* Statut connexion / synchronisation */}
@@ -783,9 +1058,7 @@ export default function PosPage() {
                   <motion.div
                     key={p.id}
                     whileHover={{ y: -3 }}
-                    whileTap={{ scale: 0.98 }}
-                    onClick={() => addToCart(p)}
-                    className="glass-card p-4 rounded-2xl cursor-pointer flex flex-col justify-between group relative overflow-hidden"
+                    className="glass-card p-4 rounded-2xl flex flex-col justify-between group relative overflow-hidden"
                   >
                     {/* Image du produit */}
                     {p.imageUrl ? (
@@ -830,10 +1103,9 @@ export default function PosPage() {
                         {formatCurrency(prix)}
                       </span>
                       <button
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          addToCart(p);
-                        }}
+                        type="button"
+                        aria-label={`Ajouter ${p.nom} au panier`}
+                        onClick={() => addToCart(p)}
                         className="p-2 rounded-xl bg-amber-500/20 text-amber-400 hover:bg-amber-500 hover:text-slate-950 transition-all font-bold"
                       >
                         <Plus className="w-4 h-4" />
@@ -938,7 +1210,7 @@ export default function PosPage() {
             {cart.length === 0 ? (
               <div className="text-center py-16 text-slate-500 text-xs">
                 <Package className="w-10 h-10 mx-auto text-slate-600 mb-2 opacity-60" />
-                Le panier est vide.<br />Cliquez sur un article pour l&apos;ajouter.
+                Le panier est vide.<br />Cliquez sur le bouton + d&apos;un article pour l&apos;ajouter.
               </div>
             ) : (
               cart.map((item) => (
@@ -1408,7 +1680,7 @@ export default function PosPage() {
                 <img
                   src={settings.logoUrl || '/img/logo.jpeg'}
                   alt={settings.companyName || 'Logo Sidibé Services'}
-                  className="w-12 h-12 rounded-xl object-cover border border-amber-500/30 shadow-sm"
+                  className="w-12 h-12 object-cover border border-amber-500/30 shadow-sm"
                 />
                 <div className="text-left">
                   <h2 className="text-lg font-black tracking-wide text-slate-900 flex items-center gap-1.5">

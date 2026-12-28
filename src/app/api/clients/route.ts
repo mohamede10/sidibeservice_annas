@@ -6,7 +6,19 @@ export async function GET(request: NextRequest) {
     const { searchParams } = new URL(request.url);
     const search = searchParams.get('q') || '';
 
+    const avecAchats = searchParams.get('avecAchats') === 'true';
+    const simple = searchParams.get('simple') === 'true' || searchParams.get('simple') === '1';
+    const pointVenteId = searchParams.get('pointVenteId');
+    const pvId = pointVenteId && !isNaN(parseInt(pointVenteId)) ? parseInt(pointVenteId) : undefined;
+
     const whereClause: Record<string, unknown> = {};
+
+    // Filtre par boutique : ne montrer que les clients ayant au moins une vente dans cette boutique
+    if (pvId) {
+      whereClause.ventes = {
+        some: { pointVenteId: pvId },
+      };
+    }
 
     if (search) {
       whereClause.OR = [
@@ -17,14 +29,34 @@ export async function GET(request: NextRequest) {
       ];
     }
 
-    const avecAchats = searchParams.get('avecAchats') === 'true';
-    const pointVenteId = searchParams.get('pointVenteId');
-    const pvId = pointVenteId && !isNaN(parseInt(pointVenteId)) ? parseInt(pointVenteId) : undefined;
+    if (avecAchats || pvId) {
+      // Garde aussi le filtre ventes si avecAchats ou boutique spécifique
+      if (!whereClause.ventes) {
+        whereClause.ventes = {
+          some: {},
+        };
+      }
+    }
 
-    if (avecAchats) {
-      whereClause.ventes = {
-        some: pvId ? { pointVenteId: pvId } : {},
-      };
+    if (simple) {
+      const clientsSimples = await prisma.client.findMany({
+        where: whereClause,
+        select: {
+          id: true,
+          nom: true,
+          telephone: true,
+          soldeDette: true,
+          ville: true,
+          codeClient: true,
+        },
+        orderBy: { nom: 'asc' },
+        take: 1000,
+      });
+
+      return NextResponse.json({
+        success: true,
+        clients: clientsSimples,
+      });
     }
 
     const clients = await prisma.client.findMany({
@@ -41,7 +73,6 @@ export async function GET(request: NextRequest) {
             },
             lignes: true,
           },
-          orderBy: { dateVente: 'desc' },
         },
       },
       orderBy: { nom: 'asc' },
@@ -132,6 +163,43 @@ export async function DELETE(request: NextRequest) {
   } catch (error) {
     console.error('Erreur API Clients DELETE:', error);
     return NextResponse.json({ success: false, error: 'Erreur lors de la suppression du client' }, { status: 500 });
+  }
+}
+
+export async function PUT(request: NextRequest) {
+  try {
+    const body = await request.json();
+    const { id, nom, telephone, email, adresse, ville, limiteCredit } = body;
+
+    const clientId = Number(id);
+    if (!clientId || Number.isNaN(clientId)) {
+      return NextResponse.json({ success: false, error: 'ID du client requis' }, { status: 400 });
+    }
+    if (!nom || !String(nom).trim()) {
+      return NextResponse.json({ success: false, error: 'Le nom du client est obligatoire' }, { status: 400 });
+    }
+
+    const existing = await prisma.client.findUnique({ where: { id: clientId } });
+    if (!existing) {
+      return NextResponse.json({ success: false, error: 'Client introuvable' }, { status: 404 });
+    }
+
+    const client = await prisma.client.update({
+      where: { id: clientId },
+      data: {
+        nom: String(nom).trim(),
+        telephone: telephone !== undefined ? String(telephone ?? '').trim() : existing.telephone,
+        email: email !== undefined ? String(email ?? '').trim() : existing.email,
+        adresse: adresse !== undefined ? String(adresse ?? '').trim() : existing.adresse,
+        ville: ville !== undefined ? (String(ville ?? '').trim() || 'Kankan') : existing.ville,
+        ...(limiteCredit !== undefined ? { limiteCredit: parseFloat(String(limiteCredit)) || 0 } : {}),
+      },
+    });
+
+    return NextResponse.json({ success: true, client, message: 'Client modifié avec succès' });
+  } catch (error) {
+    console.error('Erreur modification client:', error);
+    return NextResponse.json({ success: false, error: 'Erreur lors de la modification du client' }, { status: 500 });
   }
 }
 

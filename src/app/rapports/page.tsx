@@ -28,6 +28,7 @@ import {
 import { formatCurrency } from '@/lib/utils';
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/contexts/ToastContext';
+import { useSettings } from '@/contexts/SettingsContext';
 
 type Period = 'day' | 'week' | 'month' | 'year';
 
@@ -193,12 +194,16 @@ function DonutChart({ segments, size = 80 }: { segments: { value: number; color:
 }
 
 export default function RapportsPage() {
-  const { user, isAdmin, isVendeur, activePointVenteId, activePointVenteNom } = useAuth();
+  const { user, isAdmin, isVendeur, activePointVenteId, activePointVenteNom, hasPermission } = useAuth();
   const { showError } = useToast();
+  const { settings } = useSettings();
   const [period, setPeriod] = useState<Period>('month');
   const [data, setData] = useState<RapportData | null>(null);
   const [loading, setLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState<'overview' | 'ventes' | 'depenses' | 'produits' | 'boutiques'>('overview');
+  const [activeTab, setActiveTab] = useState<'overview' | 'ventes' | 'depenses' | 'produits' | 'boutiques' | 'archives'>('overview');
+  const [archives, setArchives] = useState<any[]>([]);
+  const [selectedYear, setSelectedYear] = useState<number | null>(null);
+  const [loadingArchives, setLoadingArchives] = useState(false);
   const [selectedBoutiqueId, setSelectedBoutiqueId] = useState<string>('');
 
   useEffect(() => {
@@ -330,14 +335,81 @@ export default function RapportsPage() {
     { id: 'depenses', label: 'Dépenses', icon: TrendingDown },
     { id: 'produits', label: 'Produits', icon: Package },
     ...(isAdmin && !isVendeur ? [{ id: 'boutiques' as const, label: 'Boutiques', icon: Building2 }] : []),
+    ...(hasPermission('annual_archives') ? [{ id: 'archives' as const, label: 'Historiques annuelles', icon: Calendar }] : []),
   ];
 
+  useEffect(() => {
+    if (activeTab !== 'archives' || !hasPermission('annual_archives')) return;
+    let actif = true;
+    setLoadingArchives(true);
+    fetch('/api/archives')
+      .then((res) => res.json())
+      .then((json) => {
+        if (!actif) return;
+        const liste = json.archives || [];
+        setArchives(liste);
+        setSelectedYear((prev) => prev ?? liste[0]?.annee ?? null);
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        if (actif) setLoadingArchives(false);
+      });
+    return () => {
+      actif = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeTab, isAdmin]);
+
   const handlePrint = () => {
+    if (!isAdmin) return;
     window.print();
   };
 
   return (
-    <div className="space-y-6 no-print">
+    <div className="space-y-6 rapports-print">
+      {/* En-tête imprimable avec logo et couleurs de l'entreprise */}
+      <div className="rapport-print-header">
+        <div className="flex items-center justify-between gap-4 border-b-2 border-amber-500 pb-4 mb-5">
+          <div className="flex items-center gap-3">
+            <img
+              src={settings.logoUrl || '/img/logo.jpeg'}
+              alt={settings.companyName || 'Logo SIDIBE SERVICES'}
+              onError={(e) => {
+                (e.currentTarget as HTMLImageElement).src = '/img/logo.jpeg';
+              }}
+              style={{ width: 64, height: 64, objectFit: 'cover', border: '2px solid #f59e0b', flexShrink: 0 }}
+            />
+            <div>
+              <h1 style={{ fontSize: 22, fontWeight: 900, color: '#0f172a', margin: 0, lineHeight: 1.15 }}>
+                {settings.companyName || 'SIDIBE SERVICES'}
+              </h1>
+              {settings.description && (
+                <p style={{ fontSize: 11, color: '#475569', margin: '3px 0 0' }}>{settings.description}</p>
+              )}
+              <p style={{ fontSize: 11, color: '#475569', margin: '2px 0 0' }}>
+                {[settings.telephone, settings.email, settings.adresse].filter(Boolean).join(' • ')}
+              </p>
+            </div>
+          </div>
+          <div style={{ textAlign: 'right', flexShrink: 0 }}>
+            <p style={{ fontSize: 11, fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.08em', color: '#b45309', margin: 0 }}>
+              Rapport financier
+            </p>
+            <p style={{ fontSize: 13, fontWeight: 800, color: '#0f172a', margin: '4px 0 0' }}>
+              {PERIOD_LABELS[period]}
+            </p>
+            {data && (
+              <p style={{ fontSize: 10, color: '#64748b', margin: '2px 0 0' }}>
+                {new Date(data.dateDebut).toLocaleDateString('fr-FR')} — {new Date(data.dateFin).toLocaleDateString('fr-FR')}
+              </p>
+            )}
+            <p style={{ fontSize: 10, color: '#64748b', margin: '2px 0 0' }}>
+              {boutiqueId ? boutiqueNom : 'Toutes les boutiques'}
+            </p>
+          </div>
+        </div>
+      </div>
+
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
@@ -345,7 +417,7 @@ export default function RapportsPage() {
             <span className="p-2 rounded-2xl bg-amber-500/20 text-amber-400 border border-amber-500/30">
               <BarChart3 className="w-6 h-6" />
             </span>
-            Rapports Financiers
+            Rapports & Finances
             {!isAdmin && (
               <span className="ml-1 text-xs font-bold px-3 py-1 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/30">
                 {boutiqueNom}
@@ -365,25 +437,28 @@ export default function RapportsPage() {
           </p>
         </div>
 
-        <div className="flex items-center gap-2 flex-wrap">
+        <div className="flex items-center gap-2 flex-wrap print-hide">
           <button
             onClick={fetchRapport}
             className="p-2.5 rounded-xl bg-slate-900 border border-slate-700 text-slate-300 hover:text-white transition-colors"
           >
             <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
           </button>
-          <button
-            onClick={handlePrint}
-            className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-slate-300 hover:text-white transition-colors text-sm font-semibold"
-          >
-            <Download className="w-4 h-4" />
-            Exporter
-          </button>
+          {isAdmin && (
+            <button
+              onClick={handlePrint}
+              title="Exporter le rapport (PDG)"
+              className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 border border-amber-400 transition-colors text-sm font-bold shadow-lg shadow-amber-500/20"
+            >
+              <Download className="w-4 h-4" />
+              Exporter
+            </button>
+          )}
         </div>
       </div>
 
       {/* Period + Boutique Filters */}
-      <div className="flex flex-col lg:flex-row gap-3 lg:items-center lg:justify-between">
+      <div className="flex flex-col lg:flex-row gap-3 lg:items-center lg:justify-between print-hide">
         <div className="flex gap-2 p-1 bg-slate-900/80 rounded-2xl border border-slate-800 w-fit flex-wrap">
           {(Object.entries(PERIOD_LABELS) as [Period, string][]).map(([key, label]) => (
             <button
@@ -432,7 +507,7 @@ export default function RapportsPage() {
             initial={{ opacity: 0, y: 10 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ delay: i * 0.04 }}
-            className={`glass-card p-4 rounded-2xl border bg-gradient-to-br ${card.color}`}
+            className={`p-4 rounded-2xl border bg-gradient-to-br shadow-lg ${card.color}`}
           >
             <div className="flex items-center justify-between mb-2">
               <p className="text-[11px] font-semibold text-slate-400 uppercase tracking-wide">{card.label}</p>
@@ -520,7 +595,7 @@ export default function RapportsPage() {
       )}
 
       {/* Tabs */}
-      <div className="flex gap-1 overflow-x-auto pb-1">
+      <div className="flex gap-1 overflow-x-auto pb-1 print-hide">
         {tabs.map((tab) => (
           <button
             key={tab.id}
@@ -887,6 +962,82 @@ export default function RapportsPage() {
               ) : (
                 <p className="text-slate-500 text-sm text-center py-8">Aucune donnée par boutique sur cette période</p>
               )}
+            </div>
+          </motion.div>
+        )}
+        {activeTab === 'archives' && hasPermission('annual_archives') && (
+          <motion.div
+            key="archives"
+            initial={{ opacity: 0, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -10 }}
+          >
+            <div className="glass-card rounded-3xl border border-slate-800 p-6">
+              <h3 className="text-lg font-bold text-white mb-1 flex items-center gap-2">
+                <Calendar className="w-5 h-5 text-amber-400" />
+                Historiques annuelles
+              </h3>
+              <p className="text-xs text-slate-400 mb-4">
+                Chaque année passée est sauvegardée automatiquement. Cliquez sur une année pour voir le détail par boutique.
+              </p>
+
+              <div className="flex flex-wrap gap-2 mb-5">
+                {archives.map((archive) => (
+                  <button
+                    key={archive.id}
+                    type="button"
+                    onClick={() => setSelectedYear(archive.annee)}
+                    className={`px-4 py-2 rounded-xl text-xs font-bold transition-colors ${
+                      selectedYear === archive.annee
+                        ? 'bg-amber-500 text-slate-950'
+                        : 'bg-slate-900 border border-slate-700 text-slate-300 hover:text-white'
+                    }`}
+                  >
+                    {archive.annee}
+                  </button>
+                ))}
+              </div>
+
+              {loadingArchives ? (
+                <div className="h-32 rounded-xl bg-slate-800 animate-pulse" />
+              ) : (() => {
+                const archive = archives.find((a) => a.annee === selectedYear);
+                const boutiques = archive?.donnees?.boutiques || [];
+                if (boutiques.length === 0) {
+                  return <p className="text-slate-500 text-sm text-center py-8">Aucune archive disponible.</p>;
+                }
+                return (
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left text-xs">
+                      <thead className="bg-slate-900/80 text-slate-400 uppercase border-b border-slate-800">
+                        <tr>
+                          <th className="px-4 py-3">Boutique</th>
+                          <th className="px-4 py-3">Ventes</th>
+                          <th className="px-4 py-3">Chiffre d&apos;affaires</th>
+                          <th className="px-4 py-3">Encaissé</th>
+                          <th className="px-4 py-3">Dépenses</th>
+                          <th className="px-4 py-3">Virements</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-800/60">
+                        {boutiques.map((b: any) => (
+                          <tr key={b.boutiqueId} className={b.boutiqueId === 0 ? 'bg-slate-900/60' : ''}>
+                            <td className="px-4 py-3 font-bold text-white">
+                              {b.nom}
+                              {b.codeBoutique && <span className="ml-2 text-[10px] text-slate-500">{b.codeBoutique}</span>}
+                            </td>
+                            <td className="px-4 py-3 text-slate-300">{b.nombreVentes}</td>
+                            <td className="px-4 py-3 font-bold text-amber-400">{formatCurrency(b.chiffreAffaires)}</td>
+                            <td className="px-4 py-3 font-bold text-emerald-400">{formatCurrency(b.encaisse)}</td>
+                            <td className="px-4 py-3 text-rose-400">{formatCurrency(b.depenses)}</td>
+                            <td className="px-4 py-3 text-slate-300">{formatCurrency(b.virements)}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                );
+              })()}
             </div>
           </motion.div>
         )}

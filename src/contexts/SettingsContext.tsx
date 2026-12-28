@@ -1,6 +1,7 @@
 'use client';
 
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
+import { useAuth } from '@/contexts/AuthContext';
 import {
   applyUiThemeToDocument,
   cacheUiThemeColors,
@@ -29,6 +30,8 @@ export interface CompanySettings {
 
   // Configuration stock
   seuilStockFaible?: number;
+  alerteImpayeJours?: number;
+  alerteAcompteJours?: number;
 
   // Configuration monnaie & commerce
   devise?: string;
@@ -65,6 +68,8 @@ const defaultSettings: CompanySettings = {
   adminEmailNotif: '',
   // Stock
   seuilStockFaible: 5,
+  alerteImpayeJours: 30,
+  alerteAcompteJours: 30,
   // Monnaie
   devise: 'GNF',
   symboleDevise: 'GNF',
@@ -86,6 +91,8 @@ interface SettingsContextType {
   updateSettings: (newSettings: Partial<CompanySettings>) => Promise<boolean>;
   applySettings: (newSettings: Partial<CompanySettings>) => void;
   refreshSettings: () => Promise<void>;
+  /** Couleurs appliquées uniquement au compte connecté (non sauvegardées sur le serveur). */
+  saveUserColors: (colors: Partial<CompanySettings>) => void;
 }
 
 const SettingsContext = createContext<SettingsContextType>({
@@ -94,11 +101,43 @@ const SettingsContext = createContext<SettingsContextType>({
   updateSettings: async () => false,
   applySettings: () => {},
   refreshSettings: async () => {},
+  saveUserColors: () => {},
 });
 
+function readUserColors(key: string): Partial<CompanySettings> | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(key);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? (parsed as Partial<CompanySettings>) : null;
+  } catch {
+    return null;
+  }
+}
+
+function pickServerColors(source: Partial<CompanySettings>): Partial<CompanySettings> {
+  return {
+    tabColor: source.tabColor ?? DEFAULT_UI_THEME_COLORS.tabColor,
+    buttonColor: source.buttonColor ?? DEFAULT_UI_THEME_COLORS.buttonColor,
+    accentColor: source.accentColor ?? DEFAULT_UI_THEME_COLORS.accentColor,
+    sidebarBgColor: source.sidebarBgColor ?? DEFAULT_UI_THEME_COLORS.sidebarBgColor,
+  };
+}
+
 export function SettingsProvider({ children }: { children: React.ReactNode }) {
+  const { user } = useAuth();
   const [settings, setSettings] = useState<CompanySettings>(defaultSettings);
   const [loading, setLoading] = useState(true);
+  const userColorKey = `sidibe_ui_theme_cache_${user?.id || 'invite'}`;
+  const userColorKeyRef = useRef(userColorKey);
+  const serverColorsRef = useRef<Partial<CompanySettings>>(
+    pickServerColors(defaultSettings)
+  );
+
+  useEffect(() => {
+    userColorKeyRef.current = userColorKey;
+  }, [userColorKey]);
 
   const fetchSettings = async () => {
     try {
@@ -106,9 +145,13 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
       if (res.ok) {
         const data = await res.json();
         if (data.success && data.settings) {
-          setSettings(data.settings);
-          cacheUiThemeColors(data.settings);
-          applyUiThemeToDocument(data.settings);
+          const base = data.settings as CompanySettings;
+          serverColorsRef.current = pickServerColors(base);
+          const personal = readUserColors(userColorKeyRef.current);
+          const applied = personal ? { ...base, ...personal } : base;
+          setSettings(applied);
+          cacheUiThemeColors(base);
+          applyUiThemeToDocument(applied);
         }
       }
     } catch (err) {
@@ -131,9 +174,13 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
         if (!cancelled && data?.success && data.settings) {
-          setSettings(data.settings);
-          cacheUiThemeColors(data.settings);
-          applyUiThemeToDocument(data.settings);
+          const base = data.settings as CompanySettings;
+          serverColorsRef.current = pickServerColors(base);
+          const personal = readUserColors(userColorKeyRef.current);
+          const applied = personal ? { ...base, ...personal } : base;
+          setSettings(applied);
+          cacheUiThemeColors(base);
+          applyUiThemeToDocument(applied);
         }
       })
       .catch((err) => {
@@ -149,6 +196,22 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
       cancelled = true;
     };
   }, []);
+
+  // Appliquer les couleurs propres au compte lors d'un changement d'utilisateur
+  useEffect(() => {
+    const personal = readUserColors(userColorKey);
+    if (personal) {
+      applyUiThemeToDocument(personal);
+      // Synchronise l'état React avec les couleurs personnelles du compte
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setSettings((prev) => ({ ...prev, ...personal }));
+    } else {
+      const base = serverColorsRef.current;
+      applyUiThemeToDocument(base);
+      // Réapplique les couleurs globales si le compte n'a pas de couleurs personnelles
+      setSettings((prev) => ({ ...prev, ...base }));
+    }
+  }, [userColorKey]);
 
   useEffect(() => {
     applyUiThemeToDocument({
@@ -176,9 +239,11 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
       });
       const data = await res.json();
       if (data.success && data.settings) {
-        setSettings(data.settings);
-        cacheUiThemeColors(data.settings);
-        applyUiThemeToDocument(data.settings);
+        const base = data.settings as CompanySettings;
+        serverColorsRef.current = pickServerColors(base);
+        setSettings(base);
+        cacheUiThemeColors(base);
+        applyUiThemeToDocument(base);
         return true;
       }
       return false;
@@ -186,6 +251,22 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
       console.error('Erreur sauvegarde paramètres:', err);
       return false;
     }
+  };
+
+  const saveUserColors = (colors: Partial<CompanySettings>) => {
+    const next = {
+      tabColor: colors.tabColor ?? DEFAULT_UI_THEME_COLORS.tabColor,
+      buttonColor: colors.buttonColor ?? DEFAULT_UI_THEME_COLORS.buttonColor,
+      accentColor: colors.accentColor ?? DEFAULT_UI_THEME_COLORS.accentColor,
+      sidebarBgColor: colors.sidebarBgColor ?? DEFAULT_UI_THEME_COLORS.sidebarBgColor,
+    };
+    try {
+      window.localStorage.setItem(userColorKey, JSON.stringify(next));
+    } catch {
+      // ignore
+    }
+    setSettings((prev) => ({ ...prev, ...next }));
+    applyUiThemeToDocument(next);
   };
 
   return (
@@ -196,6 +277,7 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
         updateSettings,
         applySettings,
         refreshSettings: fetchSettings,
+        saveUserColors,
       }}
     >
       {children}
@@ -206,4 +288,3 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
 export function useSettings() {
   return useContext(SettingsContext);
 }
-

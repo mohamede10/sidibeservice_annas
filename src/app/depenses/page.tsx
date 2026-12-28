@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useCallback } from 'react';
+import Link from 'next/link';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   TrendingDown,
@@ -18,6 +19,7 @@ import {
   Receipt,
   FileDown,
   Store,
+  Wallet,
 } from 'lucide-react';
 import { formatCurrency, formatDate } from '@/lib/utils';
 import { useAuth } from '@/contexts/AuthContext';
@@ -201,7 +203,7 @@ function CreateDepenseModal({ pdvList, onClose, onSuccess, defaultPdvId, isAdmin
 }
 
 export default function DepensesPage() {
-  const { user, activePointVenteId, isAdmin } = useAuth();
+  const { user, activePointVenteId, isAdmin, hasPermission } = useAuth();
   const [depenses, setDepenses] = useState<Depense[]>([]);
   const [pdvList, setPdvList] = useState<{ id: number; nom: string; codeBoutique: string }[]>([]);
   const [loading, setLoading] = useState(true);
@@ -321,13 +323,23 @@ ${d.utilisateur ? `<div class="info-row"><span>Enregistré par :</span><span>${d
             {depenses.length} dépense(s) — Total : <span className="text-rose-400 font-bold">{formatCurrency(totalMontant)}</span>
           </p>
         </div>
-        <div className="flex items-center gap-2">
-          <button onClick={fetchData} className="p-2.5 rounded-xl bg-slate-900 border border-slate-700 text-slate-300 hover:text-white transition-colors">
-            <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
-          </button>
+        <div className="flex flex-wrap items-center gap-2">
+          {hasPermission('salaries') && (
+            <Link
+              href="/salaires"
+              className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-slate-200 hover:text-white hover:border-amber-500/50 transition-colors text-sm font-semibold"
+            >
+              <Wallet className="w-4 h-4 text-amber-400" />
+              <span>Salaires Vendeurs</span>
+            </Link>
+          )}
+          
           <button onClick={() => setShowCreate(true)}
             className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-rose-500 hover:bg-rose-400 text-white text-sm font-bold transition-colors">
             <Plus className="w-4 h-4" />Nouvelle Dépense
+          </button>
+          <button onClick={fetchData} className="p-2.5 rounded-xl bg-slate-900 border border-slate-700 text-slate-300 hover:text-white transition-colors">
+            <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
           </button>
         </div>
       </div>

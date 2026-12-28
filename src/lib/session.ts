@@ -6,6 +6,7 @@ type SessionUser = {
   profil?: string | null;
   ville?: string | null;
   telephone?: string | null;
+  permissions?: string | string[] | null;
   pointVenteId?: number | null;
   pointVenteDefaut?: {
     id: number;
@@ -31,6 +32,7 @@ export function buildSessionData(user: SessionUser) {
     ville: boutiqueVille,
     adresse: boutiqueAdresse,
     telephone: boutiqueTelephone,
+    permissions: user.permissions ?? null,
     pointVenteId: user.pointVenteId || user.pointVenteDefaut?.id || 1,
     pointVenteNom: user.pointVenteDefaut?.nom || 'Boutique Principale',
     pointVenteCode: user.pointVenteDefaut?.codeBoutique || 'BP-01',

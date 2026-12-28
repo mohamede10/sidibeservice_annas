@@ -24,6 +24,7 @@ import {
   ExternalLink,
   Trash2,
   AlertTriangle,
+  Edit3,
 } from 'lucide-react';
 import { formatCurrency, formatDate } from '@/lib/utils';
 import { downloadCsv, stampFilename } from '@/lib/exportCsv';
@@ -90,12 +91,18 @@ interface Client {
 }
 
 export default function ClientsPage() {
-  const { user, isAdmin, isGerant, activePointVenteId } = useAuth();
+  const { user, isAdmin, isGerant, activePointVenteId, hasPermission } = useAuth();
   const { showSuccess, showError, showWarning } = useToast();
   const [clients, setClients] = useState<Client[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
-  const [filterPurchasesOnly, setFilterPurchasesOnly] = useState(false);
+  const [statutFilter, setStatutFilter] = useState<'' | 'avec_achats' | 'avec_dette' | 'a_jour'>('');
+  const [boutiquesList, setBoutiquesList] = useState<
+    Array<{ id: number; nom: string; codeBoutique?: string; ville?: string }>
+  >([]);
+  const [filterPdv, setFilterPdv] = useState<string>(
+    activePointVenteId ? String(activePointVenteId) : ''
+  );
 
   // Modal Historique et Factures du client
   const [selectedClientForHistory, setSelectedClientForHistory] = useState<Client | null>(null);
@@ -103,10 +110,11 @@ export default function ClientsPage() {
   // Suppression d'un client
   const [clientToDelete, setClientToDelete] = useState<Client | null>(null);
   const [deletingClient, setDeletingClient] = useState(false);
-  const canManageClients = isAdmin || isGerant;
+  const canManageClients = hasPermission('clients_manage');
 
-  // Add Client Modal
+  // Add / Edit Client Modal
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
+  const [editingClient, setEditingClient] = useState<Client | null>(null);
   const [nom, setNom] = useState('');
   const [telephone, setTelephone] = useState('');
   const [email, setEmail] = useState('');
@@ -114,15 +122,45 @@ export default function ClientsPage() {
   const [ville, setVille] = useState('Kankan');
   const [submitting, setSubmitting] = useState(false);
 
-  const targetPdv = !isAdmin && (user?.pointVenteId || activePointVenteId) ? (user?.pointVenteId || activePointVenteId) : null;
+  // Admin : boutique sélectionnée dans le filtre ; non-admin : sa boutique affectée
+  const targetPdv = !isAdmin
+    ? (user?.pointVenteId || activePointVenteId || null)
+    : filterPdv
+      ? Number(filterPdv)
+      : null;
+
+  const selectedBoutique = boutiquesList.find((b) => String(b.id) === filterPdv);
+  const activeBoutiqueLabel = !isAdmin
+    ? (user?.pointVenteNom || 'votre boutique')
+    : selectedBoutique?.nom || null;
+
+  useEffect(() => {
+    if (!isAdmin) return;
+    fetch('/api/points-de-vente')
+      .then((res) => res.json())
+      .then((json) => {
+        if (json.success && Array.isArray(json.pointsDeVente)) {
+          setBoutiquesList(
+            json.pointsDeVente
+              .filter((p: { active?: boolean }) => p.active !== false)
+              .map((p: { id: number; nom: string; codeBoutique?: string; ville?: string }) => ({
+                id: p.id,
+                nom: p.nom,
+                codeBoutique: p.codeBoutique,
+                ville: p.ville,
+              }))
+          );
+        }
+      })
+      .catch(console.error);
+  }, [isAdmin]);
 
   const fetchClients = async () => {
     try {
       setLoading(true);
       const pdvParam = targetPdv ? `&pointVenteId=${targetPdv}` : '';
-      const url = `/api/clients?q=${encodeURIComponent(searchTerm)}${
-        filterPurchasesOnly ? '&avecAchats=true' : ''
-      }${pdvParam}`;
+      const achatsParam = statutFilter === 'avec_achats' ? '&avecAchats=true' : '';
+      const url = `/api/clients?q=${encodeURIComponent(searchTerm)}${achatsParam}${pdvParam}`;
       const res = await fetch(url);
       const json = await res.json();
       if (json.success) {
@@ -138,7 +176,32 @@ export default function ClientsPage() {
 
   useEffect(() => {
     fetchClients();
-  }, [filterPurchasesOnly, targetPdv]);
+  }, [statutFilter, targetPdv]);
+
+  const openCreateModal = () => {
+    setEditingClient(null);
+    setNom('');
+    setTelephone('');
+    setEmail('');
+    setAdresse('');
+    setVille('Kankan');
+    setIsAddModalOpen(true);
+  };
+
+  const openEditModal = (c: Client) => {
+    setEditingClient(c);
+    setNom(c.nom || '');
+    setTelephone(c.telephone || '');
+    setEmail(c.email || '');
+    setAdresse(c.adresse || '');
+    setVille(c.ville || 'Kankan');
+    setIsAddModalOpen(true);
+  };
+
+  const closeClientModal = () => {
+    setIsAddModalOpen(false);
+    setEditingClient(null);
+  };
 
   const handleCreateClient = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -147,28 +210,41 @@ export default function ClientsPage() {
       return;
     }
 
+    const isEdit = Boolean(editingClient);
     try {
       setSubmitting(true);
       const res = await fetch('/api/clients', {
-        method: 'POST',
+        method: isEdit ? 'PUT' : 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ nom, telephone, email, adresse, ville }),
+        body: JSON.stringify({
+          ...(isEdit ? { id: editingClient!.id } : {}),
+          nom,
+          telephone,
+          email,
+          adresse,
+          ville,
+        }),
       });
       const json = await res.json();
       if (json.success) {
         setIsAddModalOpen(false);
+        setEditingClient(null);
         setNom('');
         setTelephone('');
         setEmail('');
         setAdresse('');
         fetchClients();
-        showSuccess('Le client a été enregistré.', 'Client créé');
+        if (isEdit) {
+          showSuccess('Les informations du client ont été mises à jour.', 'Client modifié');
+        } else {
+          showSuccess('Le client a été enregistré.', 'Client créé');
+        }
       } else {
-        showError(json.error || 'Erreur lors de la création', 'Erreur client');
+        showError(json.error || (isEdit ? 'Erreur lors de la modification' : 'Erreur lors de la création'), 'Erreur client');
       }
     } catch (err) {
       console.error(err);
-      showError('Erreur réseau lors de la création', 'Erreur réseau');
+      showError('Erreur réseau lors de l’enregistrement', 'Erreur réseau');
     } finally {
       setSubmitting(false);
     }
@@ -268,6 +344,20 @@ export default function ClientsPage() {
     window.location.href = getEmailInvoiceUrl(invData);
   };
 
+  const getDetteAffichee = (c: Client) =>
+    targetPdv
+      ? (c.ventes || []).reduce((sum, v) => sum + (v.montantRestant || 0), 0)
+      : c.soldeDette;
+
+  const displayedClients = clients.filter((c) => {
+    const dette = getDetteAffichee(c);
+    if (statutFilter === 'avec_dette') return dette > 0;
+    if (statutFilter === 'a_jour') return dette <= 0;
+    return true;
+  });
+
+  const totalDetteAffichee = displayedClients.reduce((sum, c) => sum + getDetteAffichee(c), 0);
+
   return (
     <div className="space-y-6">
       {/* Top Title */}
@@ -277,10 +367,11 @@ export default function ClientsPage() {
             <span className="p-2 rounded-2xl bg-amber-500/20 text-amber-400 border border-amber-500/30">
               <Users className="w-6 h-6" />
             </span>
-            Répertoire des Clients & Factures
+            Répertoire Clients & Factures
           </h1>
           <p className="text-slate-400 text-sm mt-1">
-            Gestion de {clients.length} client(s) — Téléchargement des factures PDF, envoi WhatsApp et Email.
+            Gestion de {clients.length} client(s)
+            {activeBoutiqueLabel ? ` • Boutique : ${activeBoutiqueLabel}` : ''} — Téléchargement des factures PDF, envoi WhatsApp et Email.
           </p>
         </div>
 
@@ -295,14 +386,64 @@ export default function ClientsPage() {
           <motion.button
             whileHover={{ scale: 1.03 }}
             whileTap={{ scale: 0.97 }}
-            onClick={() => setIsAddModalOpen(true)}
+            onClick={openCreateModal}
             className="btn-gold px-5 py-3 rounded-2xl flex items-center gap-2 text-sm font-bold shadow-lg"
           >
             <UserPlus className="w-4 h-4" />
-            Nouveau Client
+            Nouveau Tier
           </motion.button>
         </div>
       </div>
+
+      {/* Filtre par Boutique */}
+      {!isAdmin ? (
+        <div className="p-3.5 rounded-2xl bg-slate-900/80 border border-slate-800 text-xs text-slate-300 flex items-center gap-2.5">
+          <Store className="w-4 h-4 text-amber-400 flex-shrink-0" />
+          <span>
+            Boutique Affectée : <strong className="text-amber-400 font-bold">{user?.pointVenteNom || 'Ma Boutique'}</strong>. Seuls les clients ayant effectué un achat dans votre boutique sont affichés.
+          </span>
+        </div>
+      ) : (
+        <div className="p-3.5 rounded-2xl bg-slate-900/60 border border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+          <div className="flex flex-wrap items-center gap-2">
+            <Store className="w-4 h-4 text-amber-400" />
+            <span className="text-slate-300 font-semibold">Filtrer par Boutique :</span>
+            <select
+              value={filterPdv}
+              onChange={(e) => setFilterPdv(e.target.value)}
+              className="px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs text-white focus:outline-none focus:border-amber-400 font-medium"
+            >
+              <option value="">Toutes les Boutiques (Global)</option>
+              {boutiquesList.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.nom}
+                  {b.codeBoutique ? ` (${b.codeBoutique})` : ''}
+                  {b.ville ? ` • ${b.ville}` : ''}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="text-slate-400">
+            {selectedBoutique ? (
+              <>
+                Clients ayant acheté dans{' '}
+                <strong className="text-amber-400">{selectedBoutique.nom}</strong> :{' '}
+                <strong className="text-white">{displayedClients.length}</strong>
+              </>
+            ) : (
+              <>
+                Total affiché :{' '}
+                <strong className="text-amber-400">
+                  {displayedClients.length} client{displayedClients.length > 1 ? 's' : ''}
+                </strong>
+                {totalDetteAffichee > 0 && (
+                  <> • Dettes : <strong className="text-rose-400">{formatCurrency(totalDetteAffichee)}</strong></>
+                )}
+              </>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* Filter and Search Bar */}
       <div className="glass-panel p-4 rounded-2xl border border-slate-800 flex flex-col md:flex-row md:items-center justify-between gap-4">
@@ -318,133 +459,150 @@ export default function ClientsPage() {
           />
         </div>
 
-        {/* Bouton de filtrage clients avec achats */}
-        <div className="flex items-center gap-2">
-          <button
-            onClick={() => setFilterPurchasesOnly(false)}
-            data-ui-tab={!filterPurchasesOnly ? 'active' : 'idle'}
-            className={`px-4 py-2 rounded-xl text-xs font-bold transition-all ${
-              !filterPurchasesOnly
-                ? 'bg-amber-500 text-slate-950 shadow-md'
-                : 'bg-slate-900 text-slate-400 border border-slate-700 hover:text-white'
-            }`}
-          >
-            Tous les clients
-          </button>
-          <button
-            onClick={() => setFilterPurchasesOnly(true)}
-            data-ui-tab={filterPurchasesOnly ? 'active' : 'idle'}
-            className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all ${
-              filterPurchasesOnly
-                ? 'bg-amber-500 text-slate-950 shadow-md'
-                : 'bg-slate-900 text-slate-400 border border-slate-700 hover:text-white'
-            }`}
-          >
-            <ShoppingBag className="w-3.5 h-3.5" />
-            Clients avec achats
-          </button>
+        {/* Filtres par statut */}
+        <div className="flex items-center gap-2 overflow-x-auto pb-1">
+          {[
+            { id: '' as const, label: 'Tous les tiers' },
+            { id: 'avec_achats' as const, label: 'Tiers avec achats' },
+            { id: 'avec_dette' as const, label: 'Tiers avec crédit' },
+            { id: 'a_jour' as const, label: 'Tiers a jour' },
+          ].map((s) => (
+            <button
+              key={s.id}
+              onClick={() => setStatutFilter(s.id)}
+              data-ui-tab={statutFilter === s.id ? 'active' : 'idle'}
+              className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition-all ${
+                statutFilter === s.id
+                  ? 'bg-amber-500 text-slate-950 font-bold shadow-md shadow-amber-500/20'
+                  : 'bg-slate-900 text-slate-400 hover:text-white border border-slate-800'
+              }`}
+            >
+              {s.label}
+            </button>
+          ))}
         </div>
       </div>
 
-      {/* Clients Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
-        {loading ? (
-          <div className="col-span-full py-16 text-center text-slate-500">
-            Chargement des clients et historiques d&apos;achats...
-          </div>
-        ) : clients.length === 0 ? (
-          <div className="col-span-full py-16 text-center text-slate-500">
-            Aucun client trouvé.
-          </div>
-        ) : (
-          clients.map((c) => {
-            const nbAchats = c.ventes?.length || 0;
-            const totalDepense = (c.ventes || []).reduce((sum, v) => sum + v.total, 0);
+      {/* Clients List */}
+      <div className="glass-panel rounded-3xl overflow-hidden border border-slate-800 shadow-2xl">
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-sm">
+            <thead className="bg-slate-900/90 text-slate-400 text-xs uppercase tracking-wider border-b border-slate-800">
+              <tr>
+                <th className="px-6 py-4">Nom du Tier</th>
+                <th className="px-6 py-4">Contact</th>
+                <th className="px-6 py-4">Ville</th>
+                <th className="px-6 py-4">Nombre Achats</th>
+                <th className="px-6 py-4">Montant Achats</th>
+                <th className="px-6 py-4">Statuts</th>
+                <th className="px-6 py-4 text-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-800/60 text-slate-300">
+              {loading ? (
+                <tr>
+                  <td colSpan={7} className="px-6 py-12 text-center text-slate-500">
+                    Chargement des clients et historiques d&apos;achats...
+                  </td>
+                </tr>
+              ) : displayedClients.length === 0 ? (
+                <tr>
+                  <td colSpan={7} className="px-6 py-12 text-center text-slate-500">
+                    {activeBoutiqueLabel
+                      ? `Aucun client trouvé pour ${activeBoutiqueLabel}.`
+                      : 'Aucun client trouvé pour ces critères.'}
+                  </td>
+                </tr>
+              ) : (
+                displayedClients.map((c) => {
+                  const nbAchats = c.ventes?.length || 0;
+                  const totalDepense = (c.ventes || []).reduce((sum, v) => sum + v.total, 0);
+                  const detteAffichee = getDetteAffichee(c);
 
-            return (
-              <motion.div
-                key={c.id}
-                whileHover={{ y: -3 }}
-                className="glass-card p-5 rounded-3xl flex flex-col justify-between border border-slate-800 relative overflow-hidden group shadow-lg"
-              >
-                <div className="space-y-3">
-                  <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <h3 className="text-base font-bold text-white group-hover:text-amber-400 transition-colors">
-                        {c.nom}
-                      </h3>
-                      <p className="text-xs text-slate-400">{c.codeClient || `CLI-${c.id}`}</p>
-                    </div>
-                    {c.soldeDette > 0 ? (
-                      <span className="px-2.5 py-1 rounded-full text-xs font-bold bg-rose-500/15 text-rose-400 border border-rose-500/30">
-                        Dette : {formatCurrency(c.soldeDette)}
-                      </span>
-                    ) : (
-                      <span className="px-2.5 py-1 rounded-full text-xs font-semibold bg-emerald-500/10 text-emerald-400">
-                        À jour
-                      </span>
-                    )}
-                  </div>
-
-                  {/* Coordonnées */}
-                  <div className="space-y-1.5 text-xs text-slate-300 pt-2 border-t border-slate-800/80">
-                    {c.telephone && (
-                      <div className="flex items-center gap-2 text-slate-400">
-                        <Phone className="w-3.5 h-3.5 text-amber-400" />
-                        <span className="font-mono text-white">{c.telephone}</span>
-                      </div>
-                    )}
-                    {c.email && (
-                      <div className="flex items-center gap-2 text-slate-400">
-                        <Mail className="w-3.5 h-3.5 text-blue-400" />
-                        <span>{c.email}</span>
-                      </div>
-                    )}
-                    <div className="flex items-center gap-2 text-slate-400">
-                      <MapPin className="w-3.5 h-3.5 text-emerald-400" />
-                      <span>{c.ville || 'Kankan'}{c.adresse ? ` • ${c.adresse}` : ''}</span>
-                    </div>
-                  </div>
-
-                  {/* Résumé des achats du client */}
-                  <div className="pt-3 border-t border-slate-800/80 flex items-center justify-between text-xs">
-                    <div>
-                      <span className="text-[10px] text-slate-500 block uppercase font-bold">Achats</span>
-                      <span className="font-bold text-white flex items-center gap-1">
-                        <ShoppingBag className="w-3 h-3 text-amber-400" />
-                        {nbAchats} achat(s)
-                      </span>
-                    </div>
-                    <div className="text-right">
-                      <span className="text-[10px] text-slate-500 block uppercase font-bold">Total Dépensé</span>
-                      <span className="font-black text-amber-400">{formatCurrency(totalDepense)}</span>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Bouton Action : Historique & Factures */}
-                <div className="mt-4 pt-3 border-t border-slate-800 flex gap-2">
-                  <button
-                    onClick={() => setSelectedClientForHistory(c)}
-                    className="flex-1 py-2.5 px-3 rounded-xl bg-amber-500/15 border border-amber-500/30 hover:bg-amber-500/25 text-amber-300 font-bold text-xs flex items-center justify-center gap-2 transition-all shadow-sm"
-                  >
-                    <FileText className="w-3.5 h-3.5 text-amber-400" />
-                    <span>Factures &amp; Historique ({nbAchats})</span>
-                  </button>
-                  {canManageClients && (
-                    <button
-                      onClick={() => setClientToDelete(c)}
-                      title="Supprimer ce client"
-                      className="p-2.5 rounded-xl bg-rose-500/10 border border-rose-500/30 hover:bg-rose-500/20 text-rose-400 transition-all"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  )}
-                </div>
-              </motion.div>
-            );
-          })
-        )}
+                  return (
+                    <tr key={c.id} className="hover:bg-slate-800/40 transition-colors">
+                      <td className="px-6 py-4">
+                        <p className="font-bold text-white">{c.nom}</p>
+                        <p className="text-xs text-slate-400 font-mono">{c.codeClient || `CLI-${c.id}`}</p>
+                      </td>
+                      <td className="px-6 py-4 text-xs space-y-1">
+                        {c.telephone && (
+                          <div className="flex items-center gap-1.5 text-slate-300">
+                            <Phone className="w-3.5 h-3.5 text-amber-400" />
+                            <span className="font-mono">{c.telephone}</span>
+                          </div>
+                        )}
+                        {c.email && (
+                          <div className="flex items-center gap-1.5 text-slate-400">
+                            <Mail className="w-3.5 h-3.5 text-blue-400" />
+                            <span>{c.email}</span>
+                          </div>
+                        )}
+                        {!c.telephone && !c.email && <span className="text-slate-500">—</span>}
+                      </td>
+                      <td className="px-6 py-4 text-xs text-slate-400">
+                        <div className="flex items-center gap-1.5">
+                          <MapPin className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                          <span>{c.ville || 'Kankan'}{c.adresse ? ` • ${c.adresse}` : ''}</span>
+                        </div>
+                      </td>
+                      <td className="px-6 py-4 text-xs font-bold text-white">
+                        <span className="inline-flex items-center gap-1.5">
+                          <ShoppingBag className="w-3.5 h-3.5 text-amber-400" />
+                          {nbAchats} achat{nbAchats > 1 ? 's' : ''}
+                        </span>
+                      </td>
+                      <td className="px-6 py-4 font-black text-amber-400">
+                        {formatCurrency(totalDepense)}
+                      </td>
+                      <td className="px-6 py-4">
+                        {detteAffichee > 0 ? (
+                          <span className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-bold bg-rose-500/15 text-rose-400 border border-rose-500/30">
+                            {formatCurrency(detteAffichee)}
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold bg-emerald-500/10 text-emerald-400">
+                            À jour
+                          </span>
+                        )}
+                      </td>
+                      <td className="px-6 py-4 text-right">
+                        <div className="flex items-center justify-end gap-2">
+                          <button
+                            onClick={() => setSelectedClientForHistory(c)}
+                            className="inline-flex items-center gap-1.5 text-xs font-bold px-2.5 py-1.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-400 hover:bg-amber-500/20 transition-colors"
+                          >
+                            <FileText className="w-3.5 h-3.5" />
+                            Factures &amp; Historique ({nbAchats})
+                          </button>
+                          {canManageClients && (
+                            <>
+                              <button
+                                onClick={() => openEditModal(c)}
+                                title="Modifier ce client"
+                                className="inline-flex items-center gap-1.5 text-xs font-bold px-2.5 py-1.5 rounded-xl bg-slate-800 border border-slate-700 text-slate-300 hover:text-amber-400 hover:border-amber-400/60 transition-colors"
+                              >
+                                <Edit3 className="w-3.5 h-3.5" />
+                                Modifier
+                              </button>
+                              <button
+                                onClick={() => setClientToDelete(c)}
+                                title="Supprimer ce client"
+                                className="p-2 rounded-xl bg-rose-500/10 border border-rose-500/30 hover:bg-rose-500/20 text-rose-400 transition-all"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
       </div>
 
       {/* =========================================================================
@@ -711,12 +869,12 @@ export default function ClientsPage() {
         )}
       </AnimatePresence>
 
-      {/* MODAL: AJOUT NOUVEAU CLIENT */}
+      {/* MODAL: AJOUT / MODIFICATION CLIENT */}
       <AnimatedModal
         isOpen={isAddModalOpen}
-        onClose={() => setIsAddModalOpen(false)}
-        title="Créer un Nouveau Client"
-        subtitle="Enregistrez les coordonnées du client dans l'annuaire"
+        onClose={closeClientModal}
+        title={editingClient ? 'Modifier le Client' : 'Créer un Nouveau Tier'}
+        subtitle={editingClient ? 'Mettez à jour les coordonnées du client' : "Enregistrez les coordonnées du client dans l'annuaire"}
       >
         <form onSubmit={handleCreateClient} className="space-y-4">
           <div>
@@ -791,7 +949,7 @@ export default function ClientsPage() {
           <div className="flex items-center justify-end gap-3 pt-4 border-t border-slate-800">
             <button
               type="button"
-              onClick={() => setIsAddModalOpen(false)}
+              onClick={closeClientModal}
               className="px-5 py-2.5 rounded-xl bg-slate-800 text-slate-300 text-xs font-semibold"
             >
               Annuler
@@ -802,7 +960,9 @@ export default function ClientsPage() {
               className="btn-gold px-6 py-2.5 rounded-xl text-xs font-bold shadow-lg flex items-center gap-2"
             >
               <CheckCircle className="w-4 h-4" />
-              {submitting ? 'Création...' : 'Enregistrer le Client'}
+              {submitting
+                ? (editingClient ? 'Enregistrement...' : 'Création...')
+                : (editingClient ? 'Enregistrer les modifications' : 'Enregistrer le Client')}
             </button>
           </div>
         </form>

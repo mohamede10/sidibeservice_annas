@@ -150,8 +150,8 @@ export default function PWAInstallPrompt() {
               </button>
 
               <div className="flex items-start gap-3.5 pr-6">
-                <div className="relative flex-shrink-0 w-12 h-12 rounded-2xl bg-gradient-to-br from-amber-400 to-amber-600 p-0.5 shadow-lg shadow-amber-500/25">
-                  <div className="w-full h-full bg-[#0a0f1d] rounded-[14px] flex items-center justify-center overflow-hidden">
+                <div className="relative flex-shrink-0 w-12 h-12 bg-gradient-to-br from-amber-400 to-amber-600 p-0.5 shadow-lg shadow-amber-500/25">
+                  <div className="w-full h-full bg-[#0a0f1d] flex items-center justify-center overflow-hidden">
                     <img
                       src={settings.logoUrl || '/img/logo.jpeg'}
                       alt={settings.companyName || 'Logo Sidibe Multi-Services'}
@@ -244,8 +244,8 @@ export default function PWAInstallPrompt() {
               </button>
 
               <div className="text-center mb-5">
-                <div className="w-16 h-16 rounded-3xl bg-gradient-to-br from-amber-400 to-amber-600 p-0.5 mx-auto mb-3 shadow-xl shadow-amber-500/20">
-                  <div className="w-full h-full bg-[#0a0f1d] rounded-[22px] flex items-center justify-center overflow-hidden">
+                <div className="w-16 h-16 bg-gradient-to-br from-amber-400 to-amber-600 p-0.5 mx-auto mb-3 shadow-xl shadow-amber-500/20">
+                  <div className="w-full h-full bg-[#0a0f1d] flex items-center justify-center overflow-hidden">
                     <img
                       src={settings.logoUrl || '/img/logo.jpeg'}
                       alt={settings.companyName || 'Logo Sidibe Multi-Services'}
