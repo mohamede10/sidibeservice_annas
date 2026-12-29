@@ -1,6 +1,8 @@
 {
   "companyName": "SIDIBE SERVICES",
   "logoUrl": "/api/settings/logo?file=logo_1796216420676.png",
+  "pwaIconUrl": "/icons/icon-512x512.png",
+  "pwaIcon192Url": "/icons/icon-192x192.png",
   "description": "Décoration, rideaux, linge de lit, tapis et mobilier en Guinée",
   "telephone": "+224 622 48 81 61",
   "email": "sidibeoumar413@gmail.com",
@@ -14,10 +16,16 @@
   "smtpFrom": "",
   "adminEmailNotif": "",
   "seuilStockFaible": 5,
+  "alerteImpayeJours": 30,
+  "alerteAcompteJours": 30,
   "devise": "GNF",
   "symboleDevise": "GNF",
   "tvaTaux": 18,
   "tvaActive": false,
   "tentativesConnexionMax": 5,
-  "dureeSessionHeures": 8
+  "dureeSessionHeures": 8,
+  "tabColor": "#f59e0b",
+  "buttonColor": "#f59e0b",
+  "accentColor": "#d97706",
+  "sidebarBgColor": ""
 }

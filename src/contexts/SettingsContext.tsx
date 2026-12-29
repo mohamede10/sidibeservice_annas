@@ -13,6 +13,8 @@ export interface CompanySettings {
   // Identité de l'entreprise
   companyName: string;
   logoUrl: string;
+  pwaIconUrl?: string;
+  pwaIcon192Url?: string;
   description?: string;
   telephone?: string;
   email?: string;
@@ -53,6 +55,8 @@ export interface CompanySettings {
 const defaultSettings: CompanySettings = {
   companyName: 'SIDIBE SERVICES',
   logoUrl: '/img/logo.jpeg',
+  pwaIconUrl: '/icons/icon-512x512.png',
+  pwaIcon192Url: '/icons/icon-192x192.png',
   description: 'Décoration, rideaux, linge de lit, tapis et mobilier en Guinée',
   telephone: '+224 622 48 81 61',
   email: 'sidibeoumar413@gmail.com',
@@ -221,6 +225,19 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
       sidebarBgColor: settings.sidebarBgColor,
     });
   }, [settings.tabColor, settings.buttonColor, settings.accentColor, settings.sidebarBgColor]);
+
+  // Met à jour les icônes de l'onglet / écran d'accueil avec l'icône PWA configurée
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const icon192 = settings.pwaIcon192Url || settings.pwaIconUrl || '/icons/icon-192x192.png';
+    const icon512 = settings.pwaIconUrl || '/icons/icon-512x512.png';
+    document.querySelectorAll<HTMLLinkElement>('link[rel="icon"], link[rel="shortcut icon"], link[rel="apple-touch-icon"]').forEach((link) => {
+      link.setAttribute('href', icon192);
+    });
+    document.querySelectorAll<HTMLMetaElement>('meta[name="msapplication-TileImage"]').forEach((meta) => {
+      meta.setAttribute('content', icon512);
+    });
+  }, [settings.pwaIconUrl, settings.pwaIcon192Url]);
 
   const applySettings = (newSettings: Partial<CompanySettings>) => {
     setSettings((prev) => {

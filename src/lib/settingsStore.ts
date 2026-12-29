@@ -13,6 +13,8 @@ import {
 export interface StoredCompanySettings {
   companyName: string;
   logoUrl: string;
+  pwaIconUrl?: string;
+  pwaIcon192Url?: string;
   description?: string;
   telephone?: string;
   email?: string;
@@ -43,6 +45,8 @@ export interface StoredCompanySettings {
 export const defaultSettings: StoredCompanySettings = {
   companyName: 'SIDIBE SERVICES',
   logoUrl: '/img/logo.jpeg',
+  pwaIconUrl: '/icons/icon-512x512.png',
+  pwaIcon192Url: '/icons/icon-192x192.png',
   description: 'Décoration, rideaux, linge de lit, tapis et mobilier en Guinée',
   telephone: '+224 622 48 81 61',
   email: 'sidibeoumar413@gmail.com',

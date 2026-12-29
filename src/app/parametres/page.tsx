@@ -36,6 +36,7 @@ import {
   ArrowRight,
   Palette,
   RotateCcw,
+  Smartphone,
 } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { useTheme } from '@/contexts/ThemeContext';
@@ -186,6 +187,13 @@ export default function ParametresPage() {
   const [uploadingLogo, setUploadingLogo] = useState(false);
   const [logoPreview, setLogoPreview] = useState<string | null>(null);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
+
+  // ── Icône PWA
+  const pwaIconInputRef = useRef<HTMLInputElement>(null);
+  const [uploadingPwaIcon, setUploadingPwaIcon] = useState(false);
+  const [pwaIconPreview, setPwaIconPreview] = useState<string | null>(null);
+  const [pwaIcon512Data, setPwaIcon512Data] = useState<string | null>(null);
+  const [pwaIcon192Data, setPwaIcon192Data] = useState<string | null>(null);
 
   // ── Identité entreprise
   const [companyName, setCompanyName] = useState('');
@@ -417,6 +425,111 @@ export default function ParametresPage() {
       showSuccess('Le logo par défaut a été rétabli.', 'Logo réinitialisé');
     } else {
       showError('Impossible de réinitialiser le logo.', 'Erreur');
+    }
+  };
+
+  // ── Handlers icône PWA
+  const handlePwaIconFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    const isImageMime = file.type.startsWith('image/');
+    const isImageExt = /\.(png|jpe?g|webp|svg)$/i.test(file.name);
+    if (!isImageMime && !isImageExt) {
+      showError('Veuillez sélectionner une image valide (PNG, JPG, WEBP, SVG).', 'Fichier invalide');
+      return;
+    }
+    if (file.size > 10 * 1024 * 1024) {
+      showError("L'image ne doit pas dépasser 10 Mo.", 'Fichier trop lourd');
+      return;
+    }
+
+    try {
+      const rawDataUrl = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result || ''));
+        reader.onerror = () => reject(new Error('Lecture fichier impossible'));
+        reader.readAsDataURL(file);
+      });
+      const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+        const image = new Image();
+        image.onload = () => resolve(image);
+        image.onerror = () => reject(new Error('Décodage image impossible'));
+        image.src = rawDataUrl;
+      });
+      const srcW = img.naturalWidth || img.width || 512;
+      const srcH = img.naturalHeight || img.height || 512;
+      const side = Math.max(1, Math.min(srcW, srcH));
+      const sx = Math.max(0, (srcW - side) / 2);
+      const sy = Math.max(0, (srcH - side) / 2);
+
+      const makeSquare = (size: number) => {
+        const canvas = document.createElement('canvas');
+        canvas.width = size;
+        canvas.height = size;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) throw new Error('Canvas indisponible');
+        ctx.drawImage(img, sx, sy, side, side, 0, 0, size, size);
+        return canvas.toDataURL('image/png', 0.95);
+      };
+
+      const data512 = makeSquare(512);
+      const data192 = makeSquare(192);
+      setPwaIcon512Data(data512);
+      setPwaIcon192Data(data192);
+      setPwaIconPreview(data512);
+    } catch {
+      showError("Impossible de lire l'image sélectionnée.", 'Erreur lecture');
+    }
+  };
+
+  const handleUploadPwaIcon = async () => {
+    if (!pwaIcon512Data || !pwaIcon192Data) return;
+    try {
+      setUploadingPwaIcon(true);
+      const res = await fetch('/api/settings/pwa-icon', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ icon512DataUrl: pwaIcon512Data, icon192DataUrl: pwaIcon192Data }),
+      });
+      const data = await res.json().catch(() => null);
+      if (data?.success) {
+        if (data.settings) {
+          applySettings(data.settings);
+        } else {
+          applySettings({ pwaIconUrl: data.pwaIconUrl, pwaIcon192Url: data.pwaIcon192Url });
+          await refreshSettings();
+        }
+        setPwaIconPreview(null);
+        setPwaIcon512Data(null);
+        setPwaIcon192Data(null);
+        if (pwaIconInputRef.current) pwaIconInputRef.current.value = '';
+        showSuccess("Icône PWA mise à jour. Rechargez ou réinstallez l'application pour voir la nouvelle icône.", 'Icône PWA');
+      } else {
+        showError(data?.error || "Échec de la mise à jour de l'icône PWA.", 'Erreur icône PWA');
+      }
+    } catch (err) {
+      console.error(err);
+      showError("Erreur réseau lors de la mise à jour de l'icône PWA.", 'Erreur');
+    } finally {
+      setUploadingPwaIcon(false);
+    }
+  };
+
+  const handleResetPwaIcon = async () => {
+    const ok = await updateSettings({
+      pwaIconUrl: '/icons/icon-512x512.png',
+      pwaIcon192Url: '/icons/icon-192x192.png',
+    });
+    if (ok) {
+      setPwaIconPreview(null);
+      setPwaIcon512Data(null);
+      setPwaIcon192Data(null);
+      if (pwaIconInputRef.current) pwaIconInputRef.current.value = '';
+      showSuccess("L'icône PWA par défaut a été rétablie.", 'Icône PWA');
+    } else {
+      showError("Impossible de rétablir l'icône PWA par défaut.", 'Erreur');
     }
   };
 
@@ -1237,6 +1350,89 @@ export default function ParametresPage() {
                     </button>
                   </div>
                 )}
+              </div>
+            </div>
+
+            {/* Icône de l'application PWA */}
+            <div className="p-5 rounded-2xl bg-slate-900/60 border border-slate-800 space-y-4">
+              <div>
+                <h3 className="text-sm font-bold text-white flex items-center gap-2">
+                  <Smartphone className="w-4 h-4 text-amber-400" />
+                  <span>Icône de l&apos;application PWA</span>
+                </h3>
+                <p className="text-xs text-slate-400 mt-1">
+                  Cette icône remplace celle de l&apos;application installée sur Android, Windows et l&apos;écran d&apos;accueil iOS.
+                  Elle est redimensionnée automatiquement en 192×192 et 512×512.
+                </p>
+              </div>
+              <div className="flex flex-col sm:flex-row sm:items-center gap-4">
+                <div className="w-24 h-24 shrink-0 overflow-hidden border-2 border-amber-500/40 bg-black">
+                  <img
+                    src={pwaIconPreview || settings.pwaIconUrl || '/icons/icon-512x512.png'}
+                    alt="Icône de l'application "
+                    onError={(e) => {
+                      (e.currentTarget as HTMLImageElement).src = '/icons/icon-512x512.png';
+                    }}
+                    className="w-full h-full object-cover"
+                  />
+                </div>
+                <div className="flex-1 space-y-3">
+                  <input
+                    ref={pwaIconInputRef}
+                    type="file"
+                    accept="image/*"
+                    onChange={handlePwaIconFileChange}
+                    className="hidden"
+                  />
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => pwaIconInputRef.current?.click()}
+                      className="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold text-xs inline-flex items-center gap-2 transition-colors"
+                    >
+                      <Upload className="w-4 h-4" />
+                      Choisir une image
+                    </button>
+                    {pwaIcon512Data && pwaIcon192Data && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={handleUploadPwaIcon}
+                          disabled={uploadingPwaIcon}
+                          className="px-4 py-2.5 rounded-xl ui-btn-primary font-bold text-xs inline-flex items-center gap-2 transition-all disabled:opacity-50"
+                        >
+                          {uploadingPwaIcon ? <RefreshCw className="w-4 h-4 animate-spin" /> : <CheckCircle2 className="w-4 h-4" />}
+                          <span>Enregistrer l&apos;icône PWA</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setPwaIconPreview(null);
+                            setPwaIcon512Data(null);
+                            setPwaIcon192Data(null);
+                            if (pwaIconInputRef.current) pwaIconInputRef.current.value = '';
+                          }}
+                          className="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 font-semibold text-xs transition-colors"
+                        >
+                          Annuler
+                        </button>
+                      </>
+                    )}
+                    {settings.pwaIconUrl && settings.pwaIconUrl !== '/icons/icon-512x512.png' && (
+                      <button
+                        type="button"
+                        onClick={handleResetPwaIcon}
+                        className="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 font-semibold text-xs inline-flex items-center gap-2 transition-colors"
+                      >
+                        <RotateCcw className="w-3.5 h-3.5" />
+                        Rétablir l&apos;icône par défaut
+                      </button>
+                    )}
+                  </div>
+                  <p className="text-[11px] text-slate-500">
+                    PNG, JPG ou WEBP — format carré recommandé (512×512 de préférence).
+                  </p>
+                </div>
               </div>
             </div>
 
