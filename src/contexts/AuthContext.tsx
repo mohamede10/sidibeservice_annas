@@ -151,7 +151,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     localStorage.removeItem(IMPERSONATION_KEY);
     localStorage.removeItem('sidibe_user_session');
     if (typeof window !== 'undefined') {
-      window.location.href = '/login';
+      window.location.href = '/boutique';
     }
   };
 
