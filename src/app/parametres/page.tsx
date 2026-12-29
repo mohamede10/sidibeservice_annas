@@ -53,6 +53,7 @@ import {
   UI_COLOR_PRESETS,
 } from '@/lib/themeColors';
 import { APP_BACKGROUNDS } from '@/lib/backgrounds';
+import { getEffectiveAppIcons } from '@/lib/appIcon';
 
 // ─── Toggle Switch Component ──────────────────────────────────────────────────
 function ToggleSwitch({
@@ -181,6 +182,7 @@ export default function ParametresPage() {
   const { settings, updateSettings, applySettings, refreshSettings, saveUserColors } = useSettings();
   const { showSuccess, showError, showWarning } = useToast();
   const [activeMenu, setActiveMenu] = useState<MenuId>('theme');
+  const effectiveAppIcon = getEffectiveAppIcons(settings).icon512;
 
   // ── Logo upload
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -329,6 +331,33 @@ export default function ParametresPage() {
     }
   };
 
+  // Génère les icônes PWA carrées 512×512 et 192×192 depuis une image (data URL)
+  const generateSquarePwaIconDataUrls = async (sourceDataUrl: string) => {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const image = new Image();
+      image.onload = () => resolve(image);
+      image.onerror = () => reject(new Error('Décodage image impossible'));
+      image.src = sourceDataUrl;
+    });
+    const srcW = img.naturalWidth || img.width || 512;
+    const srcH = img.naturalHeight || img.height || 512;
+    const side = Math.max(1, Math.min(srcW, srcH));
+    const sx = Math.max(0, (srcW - side) / 2);
+    const sy = Math.max(0, (srcH - side) / 2);
+
+    const makeSquare = (size: number) => {
+      const canvas = document.createElement('canvas');
+      canvas.width = size;
+      canvas.height = size;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) throw new Error('Canvas indisponible');
+      ctx.drawImage(img, sx, sy, side, side, 0, 0, size, size);
+      return canvas.toDataURL('image/png', 0.95);
+    };
+
+    return { data512: makeSquare(512), data192: makeSquare(192) };
+  };
+
   // ── Handlers logo
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -398,10 +427,27 @@ export default function ParametresPage() {
           applySettings({ logoUrl: data.logoUrl });
           await refreshSettings();
         }
+        // Mettre automatiquement à jour l'icône PWA avec le nouveau logo
+        if (logoPreview) {
+          try {
+            const { data512, data192 } = await generateSquarePwaIconDataUrls(logoPreview);
+            const pwaRes = await fetch('/api/settings/pwa-icon', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ icon512DataUrl: data512, icon192DataUrl: data192 }),
+            });
+            const pwaData = await pwaRes.json().catch(() => null);
+            if (pwaData?.success && pwaData.settings) {
+              applySettings(pwaData.settings);
+            }
+          } catch {
+            // L'icône PWA utilisera le logo comme solution de repli
+          }
+        }
         setLogoPreview(null);
         setSelectedFile(null);
         if (fileInputRef.current) fileInputRef.current.value = '';
-        showSuccess('Le logo officiel a été mis à jour avec succès.', 'Logo modifié');
+        showSuccess("Le logo officiel et l'icône PWA ont été mis à jour avec succès.", 'Logo modifié');
       } else {
         showError(
           data?.error || `Échec du téléversement (statut ${status || 'inconnu'}).`,
@@ -417,7 +463,11 @@ export default function ParametresPage() {
   };
 
   const handleResetDefaultLogo = async () => {
-    const ok = await updateSettings({ logoUrl: '/img/logo.jpeg' });
+    const ok = await updateSettings({
+      logoUrl: '/img/logo.jpeg',
+      pwaIconUrl: '/icons/icon-512x512.png',
+      pwaIcon192Url: '/icons/icon-192x192.png',
+    });
     if (ok) {
       setLogoPreview(null);
       setSelectedFile(null);
@@ -452,30 +502,7 @@ export default function ParametresPage() {
         reader.onerror = () => reject(new Error('Lecture fichier impossible'));
         reader.readAsDataURL(file);
       });
-      const img = await new Promise<HTMLImageElement>((resolve, reject) => {
-        const image = new Image();
-        image.onload = () => resolve(image);
-        image.onerror = () => reject(new Error('Décodage image impossible'));
-        image.src = rawDataUrl;
-      });
-      const srcW = img.naturalWidth || img.width || 512;
-      const srcH = img.naturalHeight || img.height || 512;
-      const side = Math.max(1, Math.min(srcW, srcH));
-      const sx = Math.max(0, (srcW - side) / 2);
-      const sy = Math.max(0, (srcH - side) / 2);
-
-      const makeSquare = (size: number) => {
-        const canvas = document.createElement('canvas');
-        canvas.width = size;
-        canvas.height = size;
-        const ctx = canvas.getContext('2d');
-        if (!ctx) throw new Error('Canvas indisponible');
-        ctx.drawImage(img, sx, sy, side, side, 0, 0, size, size);
-        return canvas.toDataURL('image/png', 0.95);
-      };
-
-      const data512 = makeSquare(512);
-      const data192 = makeSquare(192);
+      const { data512, data192 } = await generateSquarePwaIconDataUrls(rawDataUrl);
       setPwaIcon512Data(data512);
       setPwaIcon192Data(data192);
       setPwaIconPreview(data512);
@@ -505,7 +532,10 @@ export default function ParametresPage() {
         setPwaIcon512Data(null);
         setPwaIcon192Data(null);
         if (pwaIconInputRef.current) pwaIconInputRef.current.value = '';
-        showSuccess("Icône PWA mise à jour. Rechargez ou réinstallez l'application pour voir la nouvelle icône.", 'Icône PWA');
+        showSuccess(
+          "L'icône de l'application a été mise à jour partout (logo, favicon, PWA). Rechargez la page si l'onglet garde l'ancienne icône en cache.",
+          'Icône PWA'
+        );
       } else {
         showError(data?.error || "Échec de la mise à jour de l'icône PWA.", 'Erreur icône PWA');
       }
@@ -527,9 +557,9 @@ export default function ParametresPage() {
       setPwaIcon512Data(null);
       setPwaIcon192Data(null);
       if (pwaIconInputRef.current) pwaIconInputRef.current.value = '';
-      showSuccess("L'icône PWA par défaut a été rétablie.", 'Icône PWA');
+      showSuccess("L'icône de l'application utilise désormais le logo actuel.", 'Icône PWA');
     } else {
-      showError("Impossible de rétablir l'icône PWA par défaut.", 'Erreur');
+      showError("Impossible de rétablir l'icône du logo.", 'Erreur');
     }
   };
 
@@ -1368,10 +1398,10 @@ export default function ParametresPage() {
               <div className="flex flex-col sm:flex-row sm:items-center gap-4">
                 <div className="w-24 h-24 shrink-0 overflow-hidden border-2 border-amber-500/40 bg-black">
                   <img
-                    src={pwaIconPreview || settings.pwaIconUrl || '/icons/icon-512x512.png'}
+                    src={pwaIconPreview || effectiveAppIcon}
                     alt="Icône de l'application "
                     onError={(e) => {
-                      (e.currentTarget as HTMLImageElement).src = '/icons/icon-512x512.png';
+                      (e.currentTarget as HTMLImageElement).src = '/img/logo.jpeg';
                     }}
                     className="w-full h-full object-cover"
                   />
@@ -1425,12 +1455,19 @@ export default function ParametresPage() {
                         className="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 font-semibold text-xs inline-flex items-center gap-2 transition-colors"
                       >
                         <RotateCcw className="w-3.5 h-3.5" />
-                        Rétablir l&apos;icône par défaut
+                        Utiliser le logo comme icône
                       </button>
                     )}
                   </div>
                   <p className="text-[11px] text-slate-500">
-                    PNG, JPG ou WEBP — format carré recommandé (512×512 de préférence).
+                    PNG, JPG ou WEBP — format carré recommandé (512×512 de préférence). L&apos;icône
+                    est synchronisée avec le logo (sidebar, en-tête, page de connexion, boutique,
+                    PDF) et le favicon de l&apos;onglet.
+                  </p>
+                  <p className="text-[11px] text-amber-300/80">
+                    Application déjà installée sur Windows/Android ? Désinstallez-la puis
+                    réinstallez-la pour que le raccourci et le menu Démarrer affichent la nouvelle
+                    icône.
                   </p>
                 </div>
               </div>

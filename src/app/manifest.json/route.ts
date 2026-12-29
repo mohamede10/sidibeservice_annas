@@ -1,41 +1,22 @@
 import { NextResponse } from 'next/server';
 import { readSettings } from '@/lib/settingsStore';
+import { getDynamicIconUrl, getEffectiveAppIcons } from '@/lib/appIcon';
 
 export const dynamic = 'force-dynamic';
 
-function iconType(url: string): string {
-  const clean = url.split('?')[0].toLowerCase();
-  if (clean.endsWith('.jpg') || clean.endsWith('.jpeg')) return 'image/jpeg';
-  if (clean.endsWith('.webp')) return 'image/webp';
-  if (clean.endsWith('.svg')) return 'image/svg+xml';
-  return 'image/png';
-}
-
-const DEFAULT_ICONS = [
-  { src: '/icons/icon-72x72.png', sizes: '72x72', type: 'image/png', purpose: 'any' },
-  { src: '/icons/icon-96x96.png', sizes: '96x96', type: 'image/png', purpose: 'any' },
-  { src: '/icons/icon-128x128.png', sizes: '128x128', type: 'image/png', purpose: 'any' },
-  { src: '/icons/icon-144x144.png', sizes: '144x144', type: 'image/png', purpose: 'any' },
-  { src: '/icons/icon-152x152.png', sizes: '152x152', type: 'image/png', purpose: 'any' },
-  { src: '/icons/icon-192x192.png', sizes: '192x192', type: 'image/png', purpose: 'any maskable' },
-  { src: '/icons/icon-384x384.png', sizes: '384x384', type: 'image/png', purpose: 'any' },
-  { src: '/icons/icon-512x512.png', sizes: '512x512', type: 'image/png', purpose: 'any maskable' },
-];
-
 export async function GET() {
   const settings = readSettings();
-  const icon512 = settings.pwaIconUrl || '/icons/icon-512x512.png';
-  const icon192 = settings.pwaIcon192Url || '/icons/icon-192x192.png';
-  const isCustom = icon512 !== '/icons/icon-512x512.png' || icon192 !== '/icons/icon-192x192.png';
+  const { version } = getEffectiveAppIcons(settings);
 
-  const icons = isCustom
-    ? [
-        { src: icon192, sizes: '192x192', type: iconType(icon192), purpose: 'any maskable' },
-        { src: icon512, sizes: '512x512', type: iconType(icon512), purpose: 'any maskable' },
-      ]
-    : DEFAULT_ICONS;
+  const icon192 = getDynamicIconUrl(192, version);
+  const icon512 = getDynamicIconUrl(512, version);
 
-  const shortcutIcon = [{ src: icon192, sizes: '192x192', type: iconType(icon192) }];
+  const icons = [
+    { src: icon192, sizes: '192x192', type: 'image/png', purpose: 'any' },
+    { src: icon512, sizes: '512x512', type: 'image/png', purpose: 'any' },
+  ];
+
+  const shortcutIcon = [{ src: icon192, sizes: '192x192', type: 'image/png' }];
 
   const manifest = {
     name: 'Sidibe Multi-Services',

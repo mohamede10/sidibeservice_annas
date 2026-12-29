@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Download,
@@ -15,9 +15,35 @@ import {
 } from 'lucide-react';
 import { useToast } from '@/contexts/ToastContext';
 import { useSettings } from '@/contexts/SettingsContext';
+import { getEffectiveAppIcons } from '@/lib/appIcon';
 
 // ⚠️ NE PAS redéclarer BeforeInstallPromptEvent ici.
 // Il est déclaré globalement dans src/types/pwa.d.ts
+
+const PWA_PROMPT_COUNT_KEY = 'sidibe_pwa_prompt_count_v1';
+const PWA_MAX_PROMPTS_PER_SESSION = 3;
+const PWA_FIRST_PROMPT_DELAY_MS = 2500;
+const PWA_RETRY_PROMPT_DELAY_MS = 20000;
+const PWA_LEGACY_DISMISSED_KEY = 'sidibe_pwa_dismissed';
+
+function readPromptCount(): number {
+  try {
+    const raw = window.sessionStorage.getItem(PWA_PROMPT_COUNT_KEY);
+    const count = Number.parseInt(raw || '0', 10);
+    if (!Number.isFinite(count) || count <= 0) return 0;
+    return Math.min(count, PWA_MAX_PROMPTS_PER_SESSION);
+  } catch {
+    return 0;
+  }
+}
+
+function writePromptCount(count: number): void {
+  try {
+    window.sessionStorage.setItem(PWA_PROMPT_COUNT_KEY, String(count));
+  } catch {
+    // sessionStorage indisponible : on continue sans persistance
+  }
+}
 
 export default function PWAInstallPrompt() {
   const { settings } = useSettings();
@@ -28,8 +54,48 @@ export default function PWAInstallPrompt() {
   const [showPopBanner, setShowPopBanner] = useState(false);
   const [showModal, setShowModal] = useState(false);
   const [installedSuccess, setInstalledSuccess] = useState(false);
+  const promptCountRef = useRef(0);
+  const promptTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const clearPromptTimer = useCallback(() => {
+    if (promptTimerRef.current) {
+      clearTimeout(promptTimerRef.current);
+      promptTimerRef.current = null;
+    }
+  }, []);
+
+  // Affiche la demande d'installation tant que le quota de 3 par session n'est pas atteint.
+  const schedulePrompt = useCallback(
+    (delayMs: number) => {
+      clearPromptTimer();
+      if (promptCountRef.current >= PWA_MAX_PROMPTS_PER_SESSION) return;
+
+      promptTimerRef.current = setTimeout(() => {
+        promptTimerRef.current = null;
+        if (promptCountRef.current >= PWA_MAX_PROMPTS_PER_SESSION) return;
+
+        const standalone =
+          window.matchMedia('(display-mode: standalone)').matches ||
+          (window.navigator as unknown as { standalone?: boolean }).standalone === true;
+        if (standalone) return;
+
+        promptCountRef.current += 1;
+        writePromptCount(promptCountRef.current);
+        setShowPopBanner(true);
+      }, delayMs);
+    },
+    [clearPromptTimer]
+  );
 
   useEffect(() => {
+    // Nombre de demandes d'installation déjà affichées dans cette session (max 3).
+    promptCountRef.current = readPromptCount();
+    try {
+      window.sessionStorage.removeItem(PWA_LEGACY_DISMISSED_KEY);
+    } catch {
+      // ignore
+    }
+
     // 1. Détection si l'application est déjà lancée en mode PWA standalone (installée)
     const checkStandalone = () => {
       const isStandaloneMode =
@@ -46,24 +112,20 @@ export default function PWAInstallPrompt() {
     const isIosDevice = /iphone|ipad|ipod/.test(ua);
     setIsIOS(isIosDevice);
 
-    let timer: ReturnType<typeof setTimeout> | undefined;
-
     // 3. Écoute de l'événement PWA standard (Android, Chrome, Edge, Brave, etc.)
     const handleBeforeInstallPrompt = (e: BeforeInstallPromptEvent) => {
       e.preventDefault();
       setDeferredPrompt(e);
       setIsSupportedBrowser(true);
 
-      const dismissed = sessionStorage.getItem('sidibe_pwa_dismissed');
-      if (!dismissed) {
-        timer = setTimeout(() => {
-          setShowPopBanner(true);
-        }, 2500);
+      if (promptCountRef.current < PWA_MAX_PROMPTS_PER_SESSION) {
+        schedulePrompt(PWA_FIRST_PROMPT_DELAY_MS);
       }
     };
 
     // 4. Écoute de l'événement d'installation réussie
     const handleAppInstalled = () => {
+      clearPromptTimer();
       setDeferredPrompt(null);
       setShowPopBanner(false);
       setShowModal(false);
@@ -78,20 +140,17 @@ export default function PWAInstallPrompt() {
     // Sur iOS et pas encore en standalone, proposer également le pop
     if (isIosDevice) {
       setIsSupportedBrowser(true);
-      const dismissed = sessionStorage.getItem('sidibe_pwa_dismissed');
-      if (!dismissed) {
-        timer = setTimeout(() => {
-          setShowPopBanner(true);
-        }, 3000);
+      if (promptCountRef.current < PWA_MAX_PROMPTS_PER_SESSION) {
+        schedulePrompt(3000);
       }
     }
 
     return () => {
-      if (timer) clearTimeout(timer);
+      clearPromptTimer();
       window.removeEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
       window.removeEventListener('appinstalled', handleAppInstalled);
     };
-  }, []);
+  }, [schedulePrompt, clearPromptTimer]);
 
   // Déclencher l'installation
   const triggerInstall = useCallback(async () => {
@@ -100,9 +159,17 @@ export default function PWAInstallPrompt() {
         await deferredPrompt.prompt();
         const choice = await deferredPrompt.userChoice;
         if (choice.outcome === 'accepted') {
+          clearPromptTimer();
           setShowPopBanner(false);
           setShowModal(false);
           setDeferredPrompt(null);
+        } else {
+          // Refus du prompt natif : nouvel essai plus tard si le quota de session le permet
+          setShowPopBanner(false);
+          setDeferredPrompt(null);
+          if (promptCountRef.current < PWA_MAX_PROMPTS_PER_SESSION) {
+            schedulePrompt(PWA_RETRY_PROMPT_DELAY_MS);
+          }
         }
       } catch (err) {
         console.error('Erreur lors du prompt PWA:', err);
@@ -111,12 +178,15 @@ export default function PWAInstallPrompt() {
       // iOS Safari ou navigateurs sans prompt direct : afficher les instructions
       setShowModal(true);
     }
-  }, [deferredPrompt]);
+  }, [deferredPrompt, clearPromptTimer, schedulePrompt]);
 
-  // Fermer le pop banner
+  // Fermer le pop banner : redemander plus tard, jusqu'à 3 fois par session
   const dismissPop = () => {
     setShowPopBanner(false);
-    sessionStorage.setItem('sidibe_pwa_dismissed', 'true');
+    clearPromptTimer();
+    if (promptCountRef.current < PWA_MAX_PROMPTS_PER_SESSION) {
+      schedulePrompt(PWA_RETRY_PROMPT_DELAY_MS);
+    }
   };
 
   if (isStandalone) {
@@ -153,11 +223,11 @@ export default function PWAInstallPrompt() {
                 <div className="relative flex-shrink-0 w-12 h-12 bg-gradient-to-br from-amber-400 to-amber-600 p-0.5 shadow-lg shadow-amber-500/25">
                   <div className="w-full h-full bg-[#0a0f1d] flex items-center justify-center overflow-hidden">
                     <img
-                      src={settings.pwaIconUrl || settings.logoUrl || '/img/logo.jpeg'}
+                      src={getEffectiveAppIcons(settings).icon512}
                       alt={settings.companyName || 'Logo Sidibe Multi-Services'}
                       className="w-full h-full object-cover"
                       onError={(e) => {
-                        (e.target as HTMLImageElement).src = '/icons/icon-96x96.png';
+                        (e.target as HTMLImageElement).src = '/img/logo.jpeg';
                       }}
                     />
                   </div>
@@ -247,11 +317,11 @@ export default function PWAInstallPrompt() {
                 <div className="w-16 h-16 bg-gradient-to-br from-amber-400 to-amber-600 p-0.5 mx-auto mb-3 shadow-xl shadow-amber-500/20">
                   <div className="w-full h-full bg-[#0a0f1d] flex items-center justify-center overflow-hidden">
                     <img
-                      src={settings.pwaIconUrl || settings.logoUrl || '/img/logo.jpeg'}
+                      src={getEffectiveAppIcons(settings).icon512}
                       alt={settings.companyName || 'Logo Sidibe Multi-Services'}
                       className="w-full h-full object-cover"
                       onError={(e) => {
-                        (e.target as HTMLImageElement).src = '/icons/icon-192x192.png';
+                        (e.target as HTMLImageElement).src = '/img/logo.jpeg';
                       }}
                     />
                   </div>

@@ -37,6 +37,19 @@ const nextConfig: NextConfig = {
       { source: '/dashboard', destination: '/', permanent: false },
     ];
   },
+  async rewrites() {
+    // Les URLs d'icônes classiques renvoient toujours l'icône courante (logo/icône PWA).
+    return {
+      beforeFiles: [
+        { source: '/favicon.ico', destination: '/api/settings/app-icon/32' },
+        { source: '/favicon-32x32.png', destination: '/api/settings/app-icon/32' },
+        { source: '/apple-touch-icon.png', destination: '/api/settings/app-icon/180' },
+        { source: '/apple-touch-icon-precomposed.png', destination: '/api/settings/app-icon/180' },
+      ],
+      afterFiles: [],
+      fallback: [],
+    };
+  },
 };
 
 export default withPWA(nextConfig);

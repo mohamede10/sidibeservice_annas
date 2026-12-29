@@ -541,7 +541,7 @@ export function printInvoice(data: InvoiceData) {
   <div class="invoice-card">
     <div class="header">
       <div class="logo-area">
-        <img src="/img/logo.jpeg" alt="Logo Sidibé Services" class="brand-logo" onerror="this.style.display='none'" />
+        <img src="/api/settings/app-icon/512" alt="Logo Sidibé Services" class="brand-logo" onerror="this.style.display='none'" />
         <div>
           <h1>SIDIBE <span>SERVICES</span></h1>
           <p>Décoration d'Intérieur • Tapis de Luxe • Rideaux • Panneaux Muraux</p>
@@ -804,7 +804,7 @@ export function printVirementReceipt(data: VirementReceiptData) {
     <!-- Header -->
     <div class="header">
       <div class="logo-area">
-        <img src="/img/logo.jpeg" alt="Logo Sidibé Services" class="brand-logo" onerror="this.style.display='none'" />
+        <img src="/api/settings/app-icon/512" alt="Logo Sidibé Services" class="brand-logo" onerror="this.style.display='none'" />
         <div>
           <h1>SIDIBE <span>SERVICES</span></h1>
           <div class="sub">Décoration d'Intérieur • Tapis de Luxe • Rideaux • Panneaux Muraux</div>

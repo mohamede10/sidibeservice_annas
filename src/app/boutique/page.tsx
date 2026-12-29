@@ -39,7 +39,7 @@ import { formatCurrency } from '@/lib/utils';
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/contexts/ToastContext';
 import { useSettings } from '@/contexts/SettingsContext';
-import PWAInstallPrompt, { InstallAppButton } from '@/components/PWAInstallPrompt';
+import { InstallAppButton } from '@/components/PWAInstallPrompt';
 
 interface Variante {
   id: number;
@@ -1595,8 +1595,6 @@ export default function BoutiqueVitrinePage() {
         </div>
       </footer>
 
-      {/* Pop-up flottant d'installation PWA Sidibe Multi-Services */}
-      <PWAInstallPrompt />
     </div>
   );
 }

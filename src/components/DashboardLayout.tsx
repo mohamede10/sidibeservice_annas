@@ -4,6 +4,7 @@ import React, { useState, useEffect } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import Sidebar from '@/components/Sidebar';
 import Header from '@/components/Header';
+import PWAInstallPrompt from '@/components/PWAInstallPrompt';
 import { useAuth } from '@/contexts/AuthContext';
 import { ROUTE_PERMISSIONS } from '@/lib/permissions';
 
@@ -58,7 +59,12 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
   // Les pages publiques (login et boutique vitrine) ne s'affichent pas avec la sidebar ERP
   if (isLoginPage || isBoutiquePage) {
-    return <div className="min-h-screen bg-[#090d16] text-slate-100">{children}</div>;
+    return (
+      <div className="min-h-screen bg-[#090d16] text-slate-100">
+        {children}
+        <PWAInstallPrompt />
+      </div>
+    );
   }
 
   // Pendant la vérification de la session ou redirection
@@ -106,6 +112,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         />
         <main className="flex-1 p-4 sm:p-6 lg:p-8 w-full">{children}</main>
       </div>
+      <PWAInstallPrompt />
     </div>
   );
 }

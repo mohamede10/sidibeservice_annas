@@ -6,6 +6,7 @@ import {
   getPrimaryUploadsDir,
   writeSettings,
 } from '@/lib/settingsStore';
+import { detectImageMime, mimeToExtension } from '@/lib/imageMime';
 
 export const dynamic = 'force-dynamic';
 
@@ -48,10 +49,11 @@ export async function GET(req: NextRequest) {
     }
 
     const fileBuffer = fs.readFileSync(foundPath);
+    const detectedContentType = detectImageMime(fileBuffer, contentType);
     return new NextResponse(fileBuffer, {
       status: 200,
       headers: {
-        'Content-Type': contentType,
+        'Content-Type': detectedContentType,
         'Cache-Control': 'public, max-age=31536000, immutable',
       },
     });
@@ -78,7 +80,8 @@ function saveIconDataUrl(dataUrl: unknown, prefix: string): string {
     throw new Error("L'icône ne doit pas dépasser 8 Mo");
   }
 
-  const ext = MIME_TO_EXT[mime] || '.png';
+  const detectedMime = detectImageMime(buffer, mime);
+  const ext = mimeToExtension(detectedMime) || MIME_TO_EXT[mime] || '.png';
   const fileName = `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}${ext}`;
 
   try {
@@ -108,7 +111,10 @@ export async function POST(req: NextRequest) {
     const pwaIconUrl = saveIconDataUrl(icon512DataUrl, 'pwa-icon-512');
     const pwaIcon192Url = saveIconDataUrl(icon192DataUrl, 'pwa-icon-192');
 
-    const settings = writeSettings({ pwaIconUrl, pwaIcon192Url });
+    // L'icône de l'application et le logo de l'entreprise restent synchronisés :
+    // partout où le logo est affiché (sidebar, header, login, boutique, PDF...)
+    // la nouvelle icône apparaît immédiatement.
+    const settings = writeSettings({ pwaIconUrl, pwaIcon192Url, logoUrl: pwaIconUrl });
 
     return NextResponse.json(
       {

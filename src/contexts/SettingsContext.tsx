@@ -8,6 +8,7 @@ import {
   DEFAULT_UI_THEME_COLORS,
   readCachedUiThemeColors,
 } from '@/lib/themeColors';
+import { getDynamicIconUrl, getEffectiveAppIcons } from '@/lib/appIcon';
 
 export interface CompanySettings {
   // Identité de l'entreprise
@@ -226,18 +227,37 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
     });
   }, [settings.tabColor, settings.buttonColor, settings.accentColor, settings.sidebarBgColor]);
 
-  // Met à jour les icônes de l'onglet / écran d'accueil avec l'icône PWA configurée
+  // Met à jour les icônes de l'onglet / écran d'accueil / manifeste dès qu'un réglage change
   useEffect(() => {
     if (typeof document === 'undefined') return;
-    const icon192 = settings.pwaIcon192Url || settings.pwaIconUrl || '/icons/icon-192x192.png';
-    const icon512 = settings.pwaIconUrl || '/icons/icon-512x512.png';
-    document.querySelectorAll<HTMLLinkElement>('link[rel="icon"], link[rel="shortcut icon"], link[rel="apple-touch-icon"]').forEach((link) => {
-      link.setAttribute('href', icon192);
-    });
-    document.querySelectorAll<HTMLMetaElement>('meta[name="msapplication-TileImage"]').forEach((meta) => {
-      meta.setAttribute('content', icon512);
-    });
-  }, [settings.pwaIconUrl, settings.pwaIcon192Url]);
+    const { version } = getEffectiveAppIcons(settings);
+
+    document
+      .querySelectorAll<HTMLLinkElement>('link[rel="icon"], link[rel="shortcut icon"]')
+      .forEach((link) => {
+        link.setAttribute('href', getDynamicIconUrl(192, version));
+      });
+    document
+      .querySelectorAll<HTMLLinkElement>('link[rel="apple-touch-icon"]')
+      .forEach((link) => {
+        link.setAttribute('href', getDynamicIconUrl(180, version));
+      });
+    document
+      .querySelectorAll<HTMLLinkElement>('link[rel="apple-touch-startup-image"]')
+      .forEach((link) => {
+        link.setAttribute('href', getDynamicIconUrl(512, version));
+      });
+    document
+      .querySelectorAll<HTMLLinkElement>('link[rel="manifest"]')
+      .forEach((link) => {
+        link.setAttribute('href', `/manifest.json?v=${encodeURIComponent(version)}`);
+      });
+    document
+      .querySelectorAll<HTMLMetaElement>('meta[name="msapplication-TileImage"]')
+      .forEach((meta) => {
+        meta.setAttribute('content', getDynamicIconUrl(144, version));
+      });
+  }, [settings.pwaIconUrl, settings.pwaIcon192Url, settings.logoUrl]);
 
   const applySettings = (newSettings: Partial<CompanySettings>) => {
     setSettings((prev) => {

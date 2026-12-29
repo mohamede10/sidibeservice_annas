@@ -6,6 +6,7 @@ import {
   getPrimaryUploadsDir,
   writeSettings,
 } from '@/lib/settingsStore';
+import { detectImageMime, mimeToExtension } from '@/lib/imageMime';
 
 export const dynamic = 'force-dynamic';
 
@@ -59,10 +60,11 @@ export async function GET(req: NextRequest) {
     }
 
     const fileBuffer = fs.readFileSync(foundPath);
+    const detectedContentType = detectImageMime(fileBuffer, contentType);
     return new NextResponse(fileBuffer, {
       status: 200,
       headers: {
-        'Content-Type': contentType,
+        'Content-Type': detectedContentType,
         'Cache-Control': 'public, max-age=31536000, immutable',
       },
     });
@@ -132,7 +134,9 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const fileName = `logo_${Date.now()}${ext}`;
+    const detectedMime = detectImageMime(buffer, resolvedMime);
+    const fileExt = mimeToExtension(detectedMime) || ext;
+    const fileName = `logo_${Date.now()}${fileExt}`;
     let logoUrl = '';
 
     // 1. Tenter l'écriture dans public/uploads (servi via /api/settings/logo?file=...)
