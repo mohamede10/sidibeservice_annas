@@ -111,10 +111,9 @@ export async function POST(req: NextRequest) {
     const pwaIconUrl = saveIconDataUrl(icon512DataUrl, 'pwa-icon-512');
     const pwaIcon192Url = saveIconDataUrl(icon192DataUrl, 'pwa-icon-192');
 
-    // L'icône de l'application et le logo de l'entreprise restent synchronisés :
-    // partout où le logo est affiché (sidebar, header, login, boutique, PDF...)
-    // la nouvelle icône apparaît immédiatement.
-    const settings = writeSettings({ pwaIconUrl, pwaIcon192Url, logoUrl: pwaIconUrl });
+    // L'icône PWA est indépendante du logo de l'entreprise :
+    // on ne modifie que les URLs d'icône PWA (favicon, manifeste, application installée).
+    const settings = writeSettings({ pwaIconUrl, pwaIcon192Url });
 
     return NextResponse.json(
       {

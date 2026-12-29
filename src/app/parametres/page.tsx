@@ -427,27 +427,10 @@ export default function ParametresPage() {
           applySettings({ logoUrl: data.logoUrl });
           await refreshSettings();
         }
-        // Mettre automatiquement à jour l'icône PWA avec le nouveau logo
-        if (logoPreview) {
-          try {
-            const { data512, data192 } = await generateSquarePwaIconDataUrls(logoPreview);
-            const pwaRes = await fetch('/api/settings/pwa-icon', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ icon512DataUrl: data512, icon192DataUrl: data192 }),
-            });
-            const pwaData = await pwaRes.json().catch(() => null);
-            if (pwaData?.success && pwaData.settings) {
-              applySettings(pwaData.settings);
-            }
-          } catch {
-            // L'icône PWA utilisera le logo comme solution de repli
-          }
-        }
         setLogoPreview(null);
         setSelectedFile(null);
         if (fileInputRef.current) fileInputRef.current.value = '';
-        showSuccess("Le logo officiel et l'icône PWA ont été mis à jour avec succès.", 'Logo modifié');
+        showSuccess('Le logo officiel a été mis à jour avec succès.', 'Logo modifié');
       } else {
         showError(
           data?.error || `Échec du téléversement (statut ${status || 'inconnu'}).`,
@@ -463,11 +446,7 @@ export default function ParametresPage() {
   };
 
   const handleResetDefaultLogo = async () => {
-    const ok = await updateSettings({
-      logoUrl: '/img/logo.jpeg',
-      pwaIconUrl: '/icons/icon-512x512.png',
-      pwaIcon192Url: '/icons/icon-192x192.png',
-    });
+    const ok = await updateSettings({ logoUrl: '/img/logo.jpeg' });
     if (ok) {
       setLogoPreview(null);
       setSelectedFile(null);
@@ -533,7 +512,7 @@ export default function ParametresPage() {
         setPwaIcon192Data(null);
         if (pwaIconInputRef.current) pwaIconInputRef.current.value = '';
         showSuccess(
-          "L'icône de l'application a été mise à jour partout (logo, favicon, PWA). Rechargez la page si l'onglet garde l'ancienne icône en cache.",
+          "L'icône PWA a été mise à jour (favicon et application installée). Le logo de l'entreprise n'est pas modifié. Rechargez la page si l'onglet garde l'ancienne icône en cache.",
           'Icône PWA'
         );
       } else {
@@ -1391,8 +1370,10 @@ export default function ParametresPage() {
                   <span>Icône de l&apos;application PWA</span>
                 </h3>
                 <p className="text-xs text-slate-400 mt-1">
-                  Cette icône remplace celle de l&apos;application installée sur Android, Windows et l&apos;écran d&apos;accueil iOS.
-                  Elle est redimensionnée automatiquement en 192×192 et 512×512.
+                  Cette icône est indépendante du logo de l&apos;entreprise. Elle est utilisée pour
+                  l&apos;application installée (Android, Windows, écran d&apos;accueil iOS) et le
+                  favicon. Elle est redimensionnée automatiquement en 192×192 et 512×512. Si aucune
+                  icône PWA n&apos;est définie, le logo est utilisé par défaut.
                 </p>
               </div>
               <div className="flex flex-col sm:flex-row sm:items-center gap-4">
@@ -1460,9 +1441,9 @@ export default function ParametresPage() {
                     )}
                   </div>
                   <p className="text-[11px] text-slate-500">
-                    PNG, JPG ou WEBP — format carré recommandé (512×512 de préférence). L&apos;icône
-                    est synchronisée avec le logo (sidebar, en-tête, page de connexion, boutique,
-                    PDF) et le favicon de l&apos;onglet.
+                    PNG, JPG ou WEBP — format carré recommandé (512×512 de préférence). Modifier
+                    cette icône ne modifie pas le logo de l&apos;entreprise (sidebar, en-tête, page
+                    de connexion, boutique, PDF).
                   </p>
                   <p className="text-[11px] text-amber-300/80">
                     Application déjà installée sur Windows/Android ? Désinstallez-la puis
