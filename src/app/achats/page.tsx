@@ -914,7 +914,7 @@ export default function AchatsPage() {
                         onChange={(e) => handleSelectFournisseur(e.target.value)}
                         className="w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-sm text-white focus:outline-none focus:border-amber-400"
                       >
-                        <option value="">-- Nouveau fournisseur --</option>
+                        <option value="">-- Fournisseur existant--</option>
                         {fournisseurs.map((f) => (
                           <option key={f.id} value={f.id}>
                             {f.nom}
@@ -923,7 +923,7 @@ export default function AchatsPage() {
                       </select>
                     </div>
                     <div>
-                      <label className="text-xs text-slate-400 block mb-1">Nom du Fournisseur *</label>
+                      <label className="text-xs text-slate-400 block mb-1">Nom du Fournisseur * (Nouveau)</label>
                       <input
                         type="text"
                         value={fournisseurNom}
