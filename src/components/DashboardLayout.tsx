@@ -17,6 +17,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
   const isLoginPage = pathname === '/login';
   const isBoutiquePage = pathname === '/boutique' || pathname?.startsWith('/boutique/');
+  const isOfflinePage = pathname === '/~offline' || pathname?.startsWith('/~offline/');
 
   useEffect(() => {
     try {
@@ -36,26 +37,30 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   };
 
   useEffect(() => {
-    if (!isLoadingSession) {
-      if (!user && !isLoginPage && !isBoutiquePage) {
-        // Rediriger les visiteurs non connectés vers la boutique vitrine
-        router.replace('/boutique');
-      } else if (user && isLoginPage) {
-        router.replace('/');
-      }
+    if (isOfflinePage || isLoadingSession) return;
+    if (!user && !isLoginPage && !isBoutiquePage) {
+      // Rediriger les visiteurs non connectés vers la boutique vitrine
+      router.replace('/boutique');
+    } else if (user && isLoginPage) {
+      router.replace('/');
     }
-  }, [user, isLoadingSession, isLoginPage, isBoutiquePage, router]);
+  }, [user, isLoadingSession, isLoginPage, isBoutiquePage, isOfflinePage, router]);
 
   // Contrôle des accès selon les droits attribués à l'utilisateur
   useEffect(() => {
-    if (!user || isLoadingSession || isLoginPage || isBoutiquePage || pathname === '/') return;
+    if (!user || isLoadingSession || isLoginPage || isBoutiquePage || isOfflinePage || pathname === '/') return;
     const droitRoute =
       ROUTE_PERMISSIONS[pathname] ||
       Object.entries(ROUTE_PERMISSIONS).find(
         ([chemin]) => chemin !== '/' && pathname?.startsWith(chemin)
       )?.[1];
     if (droitRoute && !hasPermission(droitRoute)) router.replace('/');
-  }, [user, isLoadingSession, isLoginPage, isBoutiquePage, pathname, router, hasPermission]);
+  }, [user, isLoadingSession, isLoginPage, isBoutiquePage, isOfflinePage, pathname, router, hasPermission]);
+
+  // Page de secours hors ligne : affichage autonome sans sidebar ni authentification
+  if (isOfflinePage) {
+    return <div className="min-h-screen bg-[#070b14] text-slate-100">{children}</div>;
+  }
 
   // Les pages publiques (login et boutique vitrine) ne s'affichent pas avec la sidebar ERP
   if (isLoginPage || isBoutiquePage) {

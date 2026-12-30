@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
+import { readSettings } from '@/lib/settingsStore';
+import { applyBoutiqueMarkup, normalizeBoutiqueMarkup } from '@/lib/boutiquePricing';
 
 export async function GET(request: NextRequest) {
   try {
@@ -59,11 +61,22 @@ export async function GET(request: NextRequest) {
       },
     });
 
+    // Applique la majoration paramétrée uniquement aux prix affichés en boutique
+    const markupPercent = normalizeBoutiqueMarkup(readSettings().boutiquePriceMarkup);
+    const produitsVitrine = produits.map((produit) => ({
+      ...produit,
+      variantes: produit.variantes.map((variante) => ({
+        ...variante,
+        prix: applyBoutiqueMarkup(variante.prix, markupPercent),
+      })),
+    }));
+
     return NextResponse.json({
       success: true,
-      produits,
+      produits: produitsVitrine,
       categories: categoriesDb,
       pointsDeVente,
+      boutiquePriceMarkup: markupPercent,
     });
   } catch (error: any) {
     console.error('Erreur API Boutique Produits:', error);

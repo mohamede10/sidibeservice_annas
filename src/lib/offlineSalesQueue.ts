@@ -22,6 +22,11 @@ function readAll(): PendingSalePayload[] {
 function writeAll(items: PendingSalePayload[]) {
   if (typeof window === 'undefined') return;
   localStorage.setItem(KEY, JSON.stringify(items));
+  try {
+    window.dispatchEvent(new Event('sidibe-pending-sales-changed'));
+  } catch {
+    // ignore
+  }
 }
 
 export function getPendingSales(): PendingSalePayload[] {
@@ -57,33 +62,45 @@ export function makeOfflineId() {
   return `off_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
 }
 
+let activeSyncPromise: Promise<{ synced: number; remaining: number; failed: number }> | null = null;
+
 export async function syncPendingSales(
   onSynced?: (item: PendingSalePayload, result: any) => void
 ): Promise<{ synced: number; remaining: number; failed: number }> {
-  const items = readAll();
-  let synced = 0;
-  let failed = 0;
-  for (const item of items) {
-    try {
-      const res = await fetch('/api/pos/checkout', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...item.payload, offlineId: item.offlineId }),
-      });
-      const json = await res.json().catch(() => ({}));
-      if (res.ok && json?.success) {
-        removePendingSale(item.offlineId);
-        synced++;
-        onSynced?.(item, json);
-      } else {
-        // keep in queue for retry (server/business error may need manual review, but avoid data loss)
+  if (activeSyncPromise) return activeSyncPromise;
+
+  activeSyncPromise = (async () => {
+    const items = readAll();
+    let synced = 0;
+    let failed = 0;
+    for (const item of items) {
+      try {
+        const res = await fetch('/api/pos/checkout', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ ...item.payload, offlineId: item.offlineId }),
+        });
+        const json = await res.json().catch(() => ({}));
+        if (res.ok && json?.success) {
+          removePendingSale(item.offlineId);
+          synced++;
+          onSynced?.(item, json);
+        } else {
+          // keep in queue for retry (server/business error may need manual review, but avoid data loss)
+          failed++;
+        }
+      } catch {
+        // still offline / network error
         failed++;
+        break; // stop trying further
       }
-    } catch {
-      // still offline / network error
-      failed++;
-      break; // stop trying further
     }
+    return { synced, failed, remaining: getPendingSalesCount() };
+  })();
+
+  try {
+    return await activeSyncPromise;
+  } finally {
+    activeSyncPromise = null;
   }
-  return { synced, failed, remaining: getPendingSalesCount() };
 }

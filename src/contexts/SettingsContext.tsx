@@ -41,6 +41,7 @@ export interface CompanySettings {
   symboleDevise?: string;
   tvaTaux?: number;
   tvaActive?: boolean;
+  boutiquePriceMarkup?: number;
 
   // Configuration sécurité
   tentativesConnexionMax?: number;
@@ -80,6 +81,7 @@ const defaultSettings: CompanySettings = {
   symboleDevise: 'GNF',
   tvaTaux: 18,
   tvaActive: false,
+  boutiquePriceMarkup: 0,
   // Sécurité
   tentativesConnexionMax: 5,
   dureeSessionHeures: 8,
@@ -146,7 +148,7 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
 
   const fetchSettings = async () => {
     try {
-      const res = await fetch('/api/settings?t=' + Date.now(), { cache: 'no-store' });
+      const res = await fetch('/api/settings', { cache: 'no-store' });
       if (res.ok) {
         const data = await res.json();
         if (data.success && data.settings) {
@@ -175,7 +177,7 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
       applyUiThemeToDocument(defaultSettings);
     }
 
-    fetch('/api/settings?t=' + Date.now(), { cache: 'no-store' })
+    fetch('/api/settings', { cache: 'no-store' })
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
         if (!cancelled && data?.success && data.settings) {

@@ -54,6 +54,8 @@ import {
 } from '@/lib/themeColors';
 import { APP_BACKGROUNDS } from '@/lib/backgrounds';
 import { getEffectiveAppIcons } from '@/lib/appIcon';
+import { BOUTIQUE_MARKUP_OPTIONS, normalizeBoutiqueMarkup } from '@/lib/boutiquePricing';
+import { formatCurrency } from '@/lib/utils';
 
 // ─── Toggle Switch Component ──────────────────────────────────────────────────
 function ToggleSwitch({
@@ -226,6 +228,7 @@ export default function ParametresPage() {
   const [symboleDevise, setSymboleDevise] = useState('GNF');
   const [tvaTaux, setTvaTaux] = useState(18);
   const [tvaActive, setTvaActive] = useState(false);
+  const [boutiquePriceMarkup, setBoutiquePriceMarkup] = useState(0);
   const [savingCommerce, setSavingCommerce] = useState(false);
 
   // ── Sécurité
@@ -267,6 +270,7 @@ export default function ParametresPage() {
     setSymboleDevise(settings.symboleDevise || 'GNF');
     setTvaTaux(settings.tvaTaux ?? 18);
     setTvaActive(settings.tvaActive ?? false);
+    setBoutiquePriceMarkup(normalizeBoutiqueMarkup(settings.boutiquePriceMarkup ?? 0));
     setTentativesConnexionMax(settings.tentativesConnexionMax ?? 5);
     setDureeSessionHeures(settings.dureeSessionHeures ?? 8);
     setTabColor(settings.tabColor || DEFAULT_UI_THEME_COLORS.tabColor);
@@ -608,6 +612,7 @@ export default function ParametresPage() {
         symboleDevise,
         tvaTaux,
         tvaActive,
+        boutiquePriceMarkup: normalizeBoutiqueMarkup(boutiquePriceMarkup),
       });
       if (ok) showSuccess('Paramètres commerciaux enregistrés.', 'Commerce');
       else showError('Erreur lors de la sauvegarde.', 'Erreur');
@@ -1799,6 +1804,46 @@ export default function ParametresPage() {
                       />
                     </div>
                   )}
+                </div>
+              </div>
+
+              {/* Majoration des prix de la boutique vitrine */}
+              <div className="p-5 rounded-2xl border border-amber-500/20 bg-amber-500/5 space-y-4">
+                <h3 className="text-sm font-bold text-white flex items-center gap-2">
+                  <DollarSign className="w-4 h-4 text-amber-400" />
+                  <span>Majoration des prix — Boutique en ligne</span>
+                </h3>
+                <div className="flex flex-col sm:flex-row sm:items-end gap-4">
+                  <div className="flex-1 max-w-xs">
+                    <label className="block text-xs font-semibold text-slate-400 mb-1">
+                      Augmenter les prix de vente de (%)
+                    </label>
+                    <select
+                      value={boutiquePriceMarkup}
+                      onChange={(e) => setBoutiquePriceMarkup(Number(e.target.value))}
+                      className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-amber-500 transition-all"
+                    >
+                      {BOUTIQUE_MARKUP_OPTIONS.map((percent) => (
+                        <option key={percent} value={percent}>
+                          {percent === 0 ? '0% — prix normal' : `+${percent}%`}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="p-4 rounded-2xl bg-slate-900/70 border border-slate-800 text-xs text-slate-300 space-y-1 flex-1">
+                    <p>
+                      Exemple : un article à <strong className="text-white">100 000 GNF</strong> sera affiché à{' '}
+                      <strong className="text-amber-400">
+                        {formatCurrency(Math.round(100000 * (1 + boutiquePriceMarkup / 100)))}
+                      </strong>{' '}
+                      sur la boutique.
+                    </p>
+                    <p className="text-[11px] text-slate-400">
+                      Cette majoration s&apos;applique à chaque prix de vente des produits uniquement dans la
+                      boutique vitrine et pour les commandes en ligne. Les prix internes (POS, ventes, factures
+                      internes) restent inchangés.
+                    </p>
+                  </div>
                 </div>
               </div>
 

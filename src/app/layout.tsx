@@ -4,6 +4,7 @@ import { connection } from 'next/server';
 import './globals.css';
 import DashboardLayout from '@/components/DashboardLayout';
 import NumberInputWheelGuard from '@/components/NumberInputWheelGuard';
+import OfflineStatusBanner from '@/components/OfflineStatusBanner';
 import { AuthProvider } from '@/contexts/AuthContext';
 import { ToastProvider } from '@/contexts/ToastContext';
 import { ThemeProvider } from '@/contexts/ThemeContext';
@@ -76,27 +77,16 @@ export default function RootLayout({
 }: {
   children: React.ReactNode;
 }) {
-  const isDev = process.env.NODE_ENV !== 'production';
+  const swPath = process.env.NODE_ENV === 'development' ? '/dev-sw.js' : '/sw.js';
   const swScript = `
     (function () {
       if (!('serviceWorker' in navigator)) return;
-      if (${JSON.stringify(isDev)}) {
-        // En développement, on retire les anciens service workers/caches qui
-        // pourraient servir une ancienne icône ou un ancien manifeste.
-        navigator.serviceWorker.getRegistrations()
-          .then(function (regs) { regs.forEach(function (r) { r.unregister(); }); })
-          .catch(function () {});
-        if (window.caches && caches.keys) {
-          caches.keys()
-            .then(function (keys) { keys.forEach(function (k) { caches.delete(k); }); })
-            .catch(function () {});
-        }
-        return;
-      }
       window.addEventListener('load', function () {
-        navigator.serviceWorker.register('/sw.js')
+        navigator.serviceWorker
+          .register(${JSON.stringify(swPath)}, { updateViaCache: 'none' })
           .then(function (registration) {
             console.log('[PWA] Service Worker enregistré:', registration.scope);
+            registration.update().catch(function () {});
           })
           .catch(function (error) {
             console.log('[PWA] Échec enregistrement SW:', error);
@@ -117,6 +107,7 @@ export default function RootLayout({
             <SettingsProvider>
               <ToastProvider>
                 <DashboardLayout>{children}</DashboardLayout>
+                <OfflineStatusBanner />
               </ToastProvider>
             </SettingsProvider>
           </ThemeProvider>

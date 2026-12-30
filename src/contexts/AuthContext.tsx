@@ -2,6 +2,11 @@
 
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import { resolvePermissions } from '@/lib/permissions';
+import { clearOfflineApiCache, installOfflineFetchCache } from '@/lib/offlineFetch';
+
+if (typeof window !== 'undefined') {
+  installOfflineFetchCache();
+}
 
 export interface UserSession {
   id: number;
@@ -150,6 +155,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setUser(null);
     localStorage.removeItem(IMPERSONATION_KEY);
     localStorage.removeItem('sidibe_user_session');
+    clearOfflineApiCache();
     if (typeof window !== 'undefined') {
       window.location.href = '/boutique';
     }

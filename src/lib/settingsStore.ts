@@ -9,6 +9,7 @@ import {
   normalizeHexColor,
   normalizeOptionalHexColor,
 } from './themeColors';
+import { normalizeBoutiqueMarkup } from './boutiquePricing';
 
 export interface StoredCompanySettings {
   companyName: string;
@@ -34,6 +35,8 @@ export interface StoredCompanySettings {
   symboleDevise?: string;
   tvaTaux?: number;
   tvaActive?: boolean;
+  /** Majoration en % (0 à 100, par pas de 5) appliquée aux prix de la boutique en ligne. */
+  boutiquePriceMarkup?: number;
   tentativesConnexionMax?: number;
   dureeSessionHeures?: number;
   tabColor?: string;
@@ -66,6 +69,7 @@ export const defaultSettings: StoredCompanySettings = {
   symboleDevise: 'GNF',
   tvaTaux: 18,
   tvaActive: false,
+  boutiquePriceMarkup: 0,
   tentativesConnexionMax: 5,
   dureeSessionHeures: 8,
   tabColor: DEFAULT_UI_THEME_COLORS.tabColor,
@@ -141,6 +145,7 @@ export function writeSettings(partial: Partial<StoredCompanySettings>): StoredCo
     buttonColor: normalizeHexColor(merged.buttonColor, DEFAULT_UI_THEME_COLORS.buttonColor),
     accentColor: normalizeHexColor(merged.accentColor, DEFAULT_UI_THEME_COLORS.accentColor),
     sidebarBgColor: normalizeOptionalHexColor(merged.sidebarBgColor),
+    boutiquePriceMarkup: normalizeBoutiqueMarkup(merged.boutiquePriceMarkup),
   };
 
   const payload = JSON.stringify(updated, null, 2);

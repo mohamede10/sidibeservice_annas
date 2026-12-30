@@ -217,7 +217,7 @@ export default function DashboardPage() {
               className="p-3 rounded-2xl bg-slate-900/80 border border-slate-700 text-slate-300 hover:text-white hover:border-slate-600 transition-all flex items-center gap-2 text-sm font-medium"
             >
               <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
-              <span className="hidden sm:inline">Actualiser</span>
+              <span className="hidden sm:inline"> </span>
             </button>
             <button
               type="button"
@@ -226,8 +226,9 @@ export default function DashboardPage() {
               aria-label={showAmounts ? 'Masquer les montants' : 'Afficher les montants'}
               className="p-3 rounded-2xl bg-slate-900/80 border border-slate-700 text-slate-300 hover:text-white hover:border-slate-600 transition-all"
             >
-              {showAmounts ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+              {showAmounts ? <EyeOff className="w-4 h-4" /> :  <Eye className="w-4 h-4" />} <span className="hidden sm:inline"> </span>
             </button>
+            {/*
             <Link href="/virements">
               <button className="px-4 py-3 rounded-2xl bg-amber-500/10 border border-amber-500/30 text-amber-400 hover:bg-amber-500/20 text-sm font-bold flex items-center gap-2 transition-all">
                 <Banknote className="w-4 h-4" />
@@ -239,8 +240,8 @@ export default function DashboardPage() {
                 <ArrowLeftRight className="w-4 h-4" />
                 <span className="hidden sm:inline">Transferts</span>
               </button>
-            </Link>
-            <Link href="/pos">
+            </Link>*/}
+            {/*<Link href="/pos">
               <motion.button
                 whileHover={{ scale: 1.03 }}
                 whileTap={{ scale: 0.97 }}
@@ -249,7 +250,7 @@ export default function DashboardPage() {
                 <ShoppingCart className="w-4 h-4" />
                 Ouvrir la Caisse POS
               </motion.button>
-            </Link>
+            </Link>*/}
           </div>
         </div>
 
