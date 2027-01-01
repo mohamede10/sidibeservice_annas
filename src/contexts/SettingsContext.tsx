@@ -42,6 +42,7 @@ export interface CompanySettings {
   tvaTaux?: number;
   tvaActive?: boolean;
   boutiquePriceMarkup?: number;
+  boutiquePriceAdjustments?: Record<string, number>;
 
   // Configuration sécurité
   tentativesConnexionMax?: number;
@@ -82,6 +83,7 @@ const defaultSettings: CompanySettings = {
   tvaTaux: 18,
   tvaActive: false,
   boutiquePriceMarkup: 0,
+  boutiquePriceAdjustments: {},
   // Sécurité
   tentativesConnexionMax: 5,
   dureeSessionHeures: 8,

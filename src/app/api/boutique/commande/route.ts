@@ -3,7 +3,7 @@ import prisma from '@/lib/prisma';
 import { notifyAdminNewOrder } from '@/lib/sms';
 import { notifyAdminNewOrderEmail } from '@/lib/email';
 import { readSettings } from '@/lib/settingsStore';
-import { applyBoutiqueMarkup, normalizeBoutiqueMarkup } from '@/lib/boutiquePricing';
+import { applyBoutiqueMarkup, resolveBoutiquePriceAdjustment } from '@/lib/boutiquePricing';
 
 // GET - Lister les commandes en ligne (admin)
 export async function GET(request: NextRequest) {
@@ -126,8 +126,13 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    // Prix calculés côté serveur à partir du prix de vente du produit + majoration boutique
-    const markupPercent = normalizeBoutiqueMarkup(readSettings().boutiquePriceMarkup);
+    // Prix calculés côté serveur à partir du prix de vente du produit + ajustement de la boutique
+    const settings = readSettings();
+    const markupPercent = resolveBoutiquePriceAdjustment(
+      settings.boutiquePriceAdjustments,
+      pointVenteId,
+      settings.boutiquePriceMarkup
+    );
     const variantesDb = await prisma.produitVariante.findMany({
       where: { id: { in: varianteIds } },
       select: {
