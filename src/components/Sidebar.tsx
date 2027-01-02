@@ -165,17 +165,21 @@ export default function Sidebar({ isOpen, setIsOpen, hidden = false, onHide }: S
           ? 'Magasinier'
           : 'Vendeur';
 
-  // Entrée Remises réservée aux administrateurs (compteur d'alertes associé)
+  // Entrée Remises réservée aux administrateurs (compteur d'alertes associé).
+  // Positionnée juste après « Banque & Caisse » dans le menu.
+  const remisesNavItem = {
+    href: '/remises',
+    label: 'Remises à valider',
+    icon: BadgePercent,
+    badge: null as string | null,
+    section: 'main' as const,
+  };
+  const banqueIndex = navItems.findIndex((item) => item.href === '/banque-caisse');
   const navItemsAvecRemises = isAdmin
     ? [
-        ...navItems,
-        {
-          href: '/remises',
-          label: 'Remises à valider',
-          icon: BadgePercent,
-          badge: null as string | null,
-          section: 'main',
-        },
+        ...navItems.slice(0, banqueIndex + 1),
+        remisesNavItem,
+        ...navItems.slice(banqueIndex + 1),
       ]
     : navItems;
 
