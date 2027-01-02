@@ -238,6 +238,7 @@ export default function ParametresPage() {
   const [symboleDevise, setSymboleDevise] = useState('GNF');
   const [tvaTaux, setTvaTaux] = useState(18);
   const [tvaActive, setTvaActive] = useState(false);
+  const [remiseValidationAdmin, setRemiseValidationAdmin] = useState(true);
   const [boutiquePriceAdjustments, setBoutiquePriceAdjustments] = useState<BoutiquePriceAdjustments>({});
   const [boutiques, setBoutiques] = useState<{ id: number; nom: string; ville?: string }[]>([]);
   const [savingCommerce, setSavingCommerce] = useState(false);
@@ -281,6 +282,7 @@ export default function ParametresPage() {
     setSymboleDevise(settings.symboleDevise || 'GNF');
     setTvaTaux(settings.tvaTaux ?? 18);
     setTvaActive(settings.tvaActive ?? false);
+    setRemiseValidationAdmin(settings.remiseValidationAdmin ?? true);
     setBoutiquePriceAdjustments(normalizeBoutiquePriceAdjustments(settings.boutiquePriceAdjustments));
     setTentativesConnexionMax(settings.tentativesConnexionMax ?? 5);
     setDureeSessionHeures(settings.dureeSessionHeures ?? 8);
@@ -671,6 +673,7 @@ export default function ParametresPage() {
         symboleDevise,
         tvaTaux,
         tvaActive,
+        remiseValidationAdmin,
         boutiquePriceMarkup: 0,
         boutiquePriceAdjustments: normalizeBoutiquePriceAdjustments(boutiquePriceAdjustments),
       });
@@ -1864,6 +1867,18 @@ export default function ParametresPage() {
                       />
                     </div>
                   )}
+                </div>
+
+                {/* Validation admin des remises POS */}
+                <div className="pt-2 border-t border-slate-800/70">
+                  <ToggleSwitch
+                    checked={remiseValidationAdmin}
+                    onChange={setRemiseValidationAdmin}
+                    label="Valider les remises avant application"
+                    description="Quand cette option est activée, toute remise saisie par un vendeur en caisse est mise en attente (EN ATTENTE DE REMISE) et doit être approuvée par l'administrateur depuis la page Remises. L'admin peut modifier le montant, renvoyer la vente au vendeur ou l'annuler. Décochez pour appliquer les remises immédiatement."
+                    icon={Shield}
+                    colorClass="bg-amber-500"
+                  />
                 </div>
               </div>
 

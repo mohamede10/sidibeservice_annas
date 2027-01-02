@@ -19,6 +19,7 @@ import {
   ShoppingBag,
   Settings,
   Bell,
+  BadgePercent,
 } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { useSettings } from '@/contexts/SettingsContext';
@@ -50,6 +51,7 @@ type AlertCounts = {
   transferts: number;
   produits: number;
   dettes: number;
+  remises: number;
 };
 
 const emptyAlertCounts: AlertCounts = {
@@ -58,6 +60,7 @@ const emptyAlertCounts: AlertCounts = {
   transferts: 0,
   produits: 0,
   dettes: 0,
+  remises: 0,
 };
 
 // Pages accessibles via les boutons intégrés dans un autre menu :
@@ -83,6 +86,8 @@ function countForHref(href: string, counts: AlertCounts): number {
       return counts.produits;
     case '/dettes':
       return counts.dettes;
+    case '/remises':
+      return counts.remises;
     default:
       return 0;
   }
@@ -103,13 +108,14 @@ export default function Sidebar({ isOpen, setIsOpen, hidden = false, onHide }: S
         const res = await fetch(`/api/menu-alerts${qs}`);
         const data = await res.json();
         if (!cancelled && data.success && data.counts) {
-          setAlertCounts({
+          setAlertCounts((prev) => ({
+            ...prev,
             commandes: Number(data.counts.commandes) || 0,
             virements: Number(data.counts.virements) || 0,
             transferts: Number(data.counts.transferts) || 0,
             produits: Number(data.counts.produits) || 0,
             dettes: Number(data.counts.dettes) || 0,
-          });
+          }));
         }
       } catch {
         // ignore
@@ -124,6 +130,30 @@ export default function Sidebar({ isOpen, setIsOpen, hidden = false, onHide }: S
     };
   }, [activePointVenteId]);
 
+  // Compteur de remises POS en attente de validation (admin uniquement)
+  useEffect(() => {
+    if (!isAdmin) return;
+    let cancelled = false;
+    const chargerRemises = async () => {
+      try {
+        const res = await fetch('/api/remises');
+        const json = await res.json();
+        if (!cancelled && json.success) {
+          const count = Array.isArray(json.ventes) ? json.ventes.length : 0;
+          setAlertCounts((prev) => ({ ...prev, remises: count }));
+        }
+      } catch {
+        // ignore
+      }
+    };
+    chargerRemises();
+    const interval = setInterval(chargerRemises, 15000);
+    return () => {
+      cancelled = true;
+      clearInterval(interval);
+    };
+  }, [isAdmin]);
+
   const displayName = user?.nom?.split(' ')[0] || 'Admin';
   const displayInitial = displayName[0]?.toUpperCase() || 'A';
   const roleLabel =
@@ -135,8 +165,22 @@ export default function Sidebar({ isOpen, setIsOpen, hidden = false, onHide }: S
           ? 'Magasinier'
           : 'Vendeur';
 
+  // Entrée Remises réservée aux administrateurs (compteur d'alertes associé)
+  const navItemsAvecRemises = isAdmin
+    ? [
+        ...navItems,
+        {
+          href: '/remises',
+          label: 'Remises à valider',
+          icon: BadgePercent,
+          badge: null as string | null,
+          section: 'main',
+        },
+      ]
+    : navItems;
+
   // Menu filtré selon les droits d'accès attribués à l'utilisateur
-  const visibleNavItems = navItems.filter((item) => {
+  const visibleNavItems = navItemsAvecRemises.filter((item) => {
     const droit = ROUTE_PERMISSIONS[item.href];
     return !droit || hasPermission(droit);
   });

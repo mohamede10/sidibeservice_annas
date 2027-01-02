@@ -128,6 +128,9 @@ export default function ProduitsPage() {
   const [priceFilterMode, setPriceFilterMode] = useState<'exact' | 'max' | 'min'>('exact');
   const [selectedCategory, setSelectedCategory] = useState<number | null>(null);
   const [selectedPointDeVente, setSelectedPointDeVente] = useState<number | null>(null);
+  // Évite de ré-initialiser le filtre quand l'admin choisit explicitement
+  // « Toutes les boutiques » (valeur null), qui doit rester sélectionné.
+  const boutiqueInitRef = useRef(false);
 
   // Modal Add Product
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
@@ -274,19 +277,20 @@ export default function ProduitsPage() {
     pendingNewProducts,
   ]);
 
-  // Chaque utilisateur voit par défaut sa propre boutique (produits propres à la boutique).
-  // Si aucune boutique propre n'est définie (ex: admin global), on prend la première boutique.
+  // Sélection initiale unique du filtre boutique :
+  // - vendeur/gérant : leur boutique de rattachement ;
+  // - admin : sa boutique de rattachement si elle existe, sinon la première.
+  // Ensuite l'utilisateur garde la main, y compris sur « Toutes les boutiques » (null).
   useEffect(() => {
-    if (selectedPointDeVente !== null) return;
+    if (boutiqueInitRef.current || pointsDeVente.length === 0) return;
     const ownPdv = user?.pointVenteId ?? activePointVenteId ?? null;
-    if (ownPdv) {
+    if (ownPdv && pointsDeVente.some((p) => p.id === ownPdv)) {
       setSelectedPointDeVente(ownPdv);
-      return;
-    }
-    if (pointsDeVente.length > 0) {
+    } else {
       setSelectedPointDeVente(pointsDeVente[0].id);
     }
-  }, [user?.pointVenteId, activePointVenteId, selectedPointDeVente, pointsDeVente]);
+    boutiqueInitRef.current = true;
+  }, [user?.pointVenteId, activePointVenteId, pointsDeVente]);
 
   // Vendeur/Gérant : verrouillé sur sa propre boutique uniquement
   useEffect(() => {
@@ -1111,7 +1115,7 @@ export default function ProduitsPage() {
             )}
           </div>
 
-          {/* Filtre par Boutique : admin peut choisir la boutique à consulter (une seule à la fois) */}
+          {/* Filtre par Boutique : admin peut consulter une boutique ou la vue globale (Toutes) */}
           {isAdmin && (
             <div className="relative">
               <Store className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-amber-400 pointer-events-none" />
@@ -1119,13 +1123,23 @@ export default function ProduitsPage() {
                 value={selectedPointDeVente ?? ''}
                 onChange={(e) => setSelectedPointDeVente(e.target.value ? Number(e.target.value) : null)}
                 className="pl-9 pr-8 py-2.5 rounded-xl bg-slate-900 border border-amber-500/30 text-xs font-bold text-amber-300 focus:outline-none focus:border-amber-400 cursor-pointer shadow-sm"
+                title="Filtrer par boutique ou afficher le stock global de toutes les boutiques"
               >
+                <option value="">🏪 Toutes les boutiques (Stock global)</option>
                 {pointsDeVente.map((pdv) => (
                   <option key={pdv.id} value={pdv.id}>
                     {pdv.nom} {pdv.ville ? `(${pdv.ville})` : ''}
                   </option>
                 ))}
               </select>
+            </div>
+          )}
+
+          {/* Badge vue globale pour admin quand aucune boutique n'est filtrée */}
+          {isAdmin && !selectedPointDeVente && (
+            <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-emerald-500/10 border border-emerald-500/25 text-xs text-emerald-300 font-bold">
+              <Store className="w-3.5 h-3.5" />
+              <span>Toutes boutiques • stock global</span>
             </div>
           )}
 

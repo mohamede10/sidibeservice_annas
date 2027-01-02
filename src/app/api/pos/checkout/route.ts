@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
 import { getActorId } from '@/lib/actor';
+import { readSettings } from '@/lib/settingsStore';
 import { notifyAdminLowStock } from '@/lib/sms';
 import { notifyAdminLowStockEmail } from '@/lib/email';
 
@@ -49,6 +50,13 @@ export async function POST(request: NextRequest) {
       brouillon = false,
     } = body;
     const actorId = getActorId(request) ?? (parseInt(String(vendeurId ?? '')) || null);
+    const acteur = actorId
+      ? await prisma.user.findUnique({ where: { id: actorId }, select: { role: true } })
+      : null;
+    const estAdminCreateur = acteur?.role === 'ADMIN';
+    const reglages = readSettings();
+    // Le réglage « Validation admin des remises » est actif par défaut.
+    const validationRemiseActive = reglages.remiseValidationAdmin !== false;
 
     if (!cartItems || cartItems.length === 0) {
       return NextResponse.json({ success: false, error: 'Le panier est vide' }, { status: 400 });
@@ -77,7 +85,20 @@ export async function POST(request: NextRequest) {
     const paye = Math.max(0, parseAmount(montantPaye));
     const restant = Math.max(0, totalVente - paye);
     const estBrouillon = brouillon === true || brouillon === 'true';
-    const statutPaiement = estBrouillon ? 'BROUILLON' : restant <= 0 ? 'PAYE' : paye > 0 ? 'PARTIEL' : 'IMPAYE';
+    // Remise saisie par un vendeur : mise en attente de validation admin si le
+    // réglage est activé. Aucun stock / dette / encaissement n'est validé tant
+    // que l'admin n'a pas approuvé via /api/remises.
+    const attenteRemise =
+      validationRemiseActive && remise > 0 && !estAdminCreateur && !estBrouillon;
+    const statutPaiement = estBrouillon
+      ? 'BROUILLON'
+      : attenteRemise
+        ? 'EN_ATTENTE_REMISE'
+        : restant <= 0
+          ? 'PAYE'
+          : paye > 0
+            ? 'PARTIEL'
+            : 'IMPAYE';
     const referenceVente = (typeof clientReference === 'string' && clientReference.trim())
       ? clientReference.trim()
       : (typeof offlineId === 'string' && offlineId.trim() ? `VTE-OFF-${offlineId.trim().slice(-12)}` : `VTE-${Date.now().toString().slice(-6)}`);
@@ -218,7 +239,7 @@ export async function POST(request: NextRequest) {
         });
 
         // 3. Récupérer en 2 requêtes groupées toutes les variantes et stocks boutique (ultra-rapide)
-        const validVarianteIds: number[] = estBrouillon ? [] : lignesVente
+        const validVarianteIds: number[] = estBrouillon || attenteRemise ? [] : lignesVente
           .map((item) => item.varianteId)
           .filter((id): id is number => typeof id === 'number' && Number.isFinite(id));
 
@@ -324,7 +345,7 @@ export async function POST(request: NextRequest) {
         }
 
         // 4. Mettre à jour la dette du client si vente à crédit ou acompte partiel
-        if (!estBrouillon && finalClientId && restant > 0) {
+        if (!estBrouillon && !attenteRemise && finalClientId && restant > 0) {
           await tx.client.update({
             where: { id: finalClientId },
             data: {
@@ -344,7 +365,13 @@ export async function POST(request: NextRequest) {
             totalFacture: totalVente,
             sousTotal,
             remise,
-            statut: estBrouillon ? 'BROUILLON' : statutPaiement === 'PAYE' ? 'PAYEE' : 'IMPAYEE',
+            statut: estBrouillon
+              ? 'BROUILLON'
+              : attenteRemise
+                ? 'EN_ATTENTE_REMISE'
+                : statutPaiement === 'PAYE'
+                  ? 'PAYEE'
+                  : 'IMPAYEE',
             lignes: {
               create: lignesVente.map((item) => ({
                 varianteId: item.varianteId,
@@ -376,7 +403,12 @@ export async function POST(request: NextRequest) {
       vente: result.vente,
       facture: result.facture,
       pointDeVente: pdv,
-      message: estBrouillon ? 'Facture enregistrée en brouillon' : 'Vente validée avec succès',
+      attenteRemise,
+      message: estBrouillon
+        ? 'Facture enregistrée en brouillon'
+        : attenteRemise
+          ? `Remise de ${Math.round(remise)} GNF transmise à l'administrateur pour validation. La facture sera validée après accord.`
+          : 'Vente validée avec succès',
     });
   } catch (error: unknown) {
     console.error('Erreur Checkout POS:', error);

@@ -39,6 +39,8 @@ export interface StoredCompanySettings {
   symboleDevise?: string;
   tvaTaux?: number;
   tvaActive?: boolean;
+  /** Exige la validation admin des remises POS saisies par les vendeurs. */
+  remiseValidationAdmin?: boolean;
   /** Ancienne majoration globale en % (0 à 100, par pas de 5), conservée en repli. */
   boutiquePriceMarkup?: number;
   /** Ajustement en % (-100 à +100, par pas de 5) par ID de point de vente pour la vitrine. */
@@ -75,6 +77,7 @@ export const defaultSettings: StoredCompanySettings = {
   symboleDevise: 'GNF',
   tvaTaux: 18,
   tvaActive: false,
+  remiseValidationAdmin: true,
   boutiquePriceMarkup: 0,
   boutiquePriceAdjustments: {},
   tentativesConnexionMax: 5,

@@ -177,6 +177,11 @@ export default function PosPage() {
   const [venteBrouillon, setVenteBrouillon] = useState(false);
   const [checkoutLoading, setCheckoutLoading] = useState(false);
 
+  // Validation admin des remises
+  const [attenteRemise, setAttenteRemise] = useState(false);
+  const [pendingRemiseId, setPendingRemiseId] = useState<number | null>(null);
+  const [pendingRemiseReference, setPendingRemiseReference] = useState<string | null>(null);
+
   // Receipt Modal
   const [isReceiptModalOpen, setIsReceiptModalOpen] = useState(false);
   const [completedSale, setCompletedSale] = useState<{
@@ -688,8 +693,92 @@ export default function PosPage() {
   };
 
   // Submit Checkout
+  // Surveille la décision de l'admin pendant que la modale de règlement reste ouverte
+  useEffect(() => {
+    if (!isCheckoutModalOpen || !pendingRemiseId) return;
+    let actif = true;
+    const verifier = async () => {
+      try {
+        const res = await fetch('/api/remises');
+        const json = await res.json();
+        const vente = (json.ventes || []).find((v: { id: number }) => v.id === pendingRemiseId);
+        if (!actif) return;
+        if (!vente) {
+          let annulee = false;
+          try {
+            const check = await fetch(
+              `/api/ventes?q=${encodeURIComponent(pendingRemiseReference || '')}`
+            );
+            const checkJson = await check.json();
+            const retrouvee = (checkJson.ventes || []).find(
+              (v: { id: number }) => v.id === pendingRemiseId
+            );
+            annulee = retrouvee?.statutPaiement === 'ANNULEE';
+          } catch {
+            // on considère que la remise a été validée
+          }
+          setAttenteRemise(false);
+          setPendingRemiseId(null);
+          setPendingRemiseReference(null);
+          setIsCheckoutModalOpen(false);
+          clearCart();
+          setVenteBrouillon(false);
+          setModePaiement('ESPECES');
+          if (annulee) {
+            showError("L'administrateur a annulé cette vente.", 'Vente annulée');
+          } else {
+            showSuccess('Remise validée par l’administrateur. Vente enregistrée.', 'Vente validée');
+          }
+          return;
+        }
+        if (vente.statutPaiement === 'REMISE_A_CORRIGER' && attenteRemise) {
+          setAttenteRemise(false);
+          showWarning('L’administrateur a renvoyé la remise. Modifiez-la puis validez à nouveau.', 'Remise à corriger');
+        }
+      } catch {
+        // nouvel essai à l'intervalle suivant
+      }
+    };
+    verifier();
+    const interval = setInterval(verifier, 3000);
+    return () => {
+      actif = false;
+      clearInterval(interval);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isCheckoutModalOpen, pendingRemiseId, pendingRemiseReference, attenteRemise]);
+
   const handleValidateSale = async () => {
     if (cart.length === 0) return;
+
+    // La vente avait été renvoyée par l'admin : on soumet la remise corrigée
+    // sur la même vente, sans recréer de facture.
+    if (pendingRemiseId && !attenteRemise) {
+      try {
+        setCheckoutLoading(true);
+        const res = await fetch('/api/remises', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            id: pendingRemiseId,
+            action: 'CORRIGER',
+            remise: remiseMontant,
+          }),
+        });
+        const json = await res.json();
+        if (json.success) {
+          setAttenteRemise(true);
+          showSuccess('Nouvelle remise envoyée à l’administrateur.', 'Remise transmise');
+        } else {
+          showError(json.error || 'Envoi de la remise impossible.', 'Erreur remise');
+        }
+      } catch {
+        showError('Erreur réseau lors de l’envoi de la remise.', 'Erreur réseau');
+      } finally {
+        setCheckoutLoading(false);
+      }
+      return;
+    }
 
     const nomFinal = clientNom.trim() || selectedClient?.nom || clientSearch.trim();
     const telFinal = clientTelephone.trim() || selectedClient?.telephone || '';
@@ -808,6 +897,17 @@ export default function PosPage() {
         return;
       }
       if (json.success) {
+        if (json.attenteRemise || json.vente?.statutPaiement === 'EN_ATTENTE_REMISE') {
+          setPendingRemiseId(json.vente?.id ?? null);
+          setPendingRemiseReference(json.vente?.reference ?? null);
+          setAttenteRemise(true);
+          showSuccess(
+            json.message || 'Remise transmise à l’administrateur pour validation.',
+            'Remise en attente'
+          );
+          return; // la modale reste ouverte, le panier est conservé
+        }
+
         const pdvSale = json.vente?.pointVente || json.pointDeVente;
         const bVille = pdvSale?.ville || user?.boutiqueVille || user?.ville || 'Guin?e';
         const bNom = pdvSale?.nom || activePointVenteNom || user?.pointVenteNom || 'Sidibe Services Boutique';
@@ -1572,6 +1672,17 @@ export default function PosPage() {
             </div>
           )}
 
+          {/* Remise en attente de validation admin */}
+          {attenteRemise && (
+            <div className="p-3.5 rounded-2xl bg-amber-500/10 border border-amber-500/30 text-xs text-amber-200">
+              <p className="font-black text-amber-300 mb-1">Remise transmise à l’administrateur</p>
+              <p>
+                Cette facture reste en attente de validation. Cette fenêtre se met à jour automatiquement
+                dès la réponse de l’administrateur (validation, modification ou annulation).
+              </p>
+            </div>
+          )}
+
           {/* Option facture en brouillon */}
           <label className="mt-4 flex items-start gap-3 p-3.5 rounded-2xl bg-sky-500/10 border border-sky-500/30 cursor-pointer">
             <input
@@ -1603,11 +1714,13 @@ export default function PosPage() {
             <motion.button
               whileHover={{ scale: 1.03 }}
               whileTap={{ scale: 0.97 }}
-              disabled={checkoutLoading}
+              disabled={checkoutLoading || attenteRemise}
               onClick={handleValidateSale}
-              className="btn-gold px-6 py-2.5 rounded-xl text-xs font-black shadow-lg flex items-center gap-2"
+              className="btn-gold px-6 py-2.5 rounded-xl text-xs font-black shadow-lg flex items-center gap-2 disabled:opacity-60"
             >
-              {checkoutLoading ? (
+              {attenteRemise ? (
+                <span>En attente de l’administrateur...</span>
+              ) : checkoutLoading ? (
                 <span>Validation en cours...</span>
               ) : (
                 <>

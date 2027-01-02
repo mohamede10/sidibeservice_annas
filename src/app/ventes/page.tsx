@@ -95,7 +95,7 @@ interface BoutiqueItem {
 
 export default function VentesPage() {
   const { user, isAdmin, isGerant, isVendeur, activePointVenteId, hasPermission } = useAuth();
-  const { showError, showSuccess } = useToast();
+  const { showError, showSuccess, showWarning } = useToast();
   const { settings } = useSettings();
 
   const [ventes, setVentes] = useState<Vente[]>([]);
@@ -115,6 +115,8 @@ export default function VentesPage() {
   const [restoring, setRestoring] = useState(false);
   const [venteToValidate, setVenteToValidate] = useState<Vente | null>(null);
   const [validatingDraft, setValidatingDraft] = useState(false);
+  const [remiseCorrection, setRemiseCorrection] = useState('');
+  const [savingRemise, setSavingRemise] = useState(false);
 
   const canDeleteInvoice = hasPermission('invoices_manage');
   const canCancelSale = hasPermission('invoices_manage');
@@ -324,6 +326,48 @@ export default function VentesPage() {
   useEffect(() => {
     fetchVentes();
   }, [statutFilter, selectedBoutiqueId, isVendeur, user?.pointVenteId]);
+
+  // Pré-remplit le champ de correction avec la remise proposée/renvoyée.
+  useEffect(() => {
+    if (selectedVente && (selectedVente.statutPaiement === 'REMISE_A_CORRIGER' || selectedVente.statutPaiement === 'EN_ATTENTE_REMISE')) {
+      setRemiseCorrection(String(Math.round(Number(selectedVente.remise) || 0)));
+    } else {
+      setRemiseCorrection('');
+    }
+  }, [selectedVente]);
+
+  // Le vendeur renvoie la remise corrigée ; l'API recalcule et valide la facture.
+  const handleCorrigerRemise = async () => {
+    if (!selectedVente) return;
+    const montant = Math.max(0, Math.round(Number(String(remiseCorrection).replace(',', '.')) || 0));
+    const plafond = Math.max(0, Math.round(Number(selectedVente.sousTotal) || 0));
+    if (montant > plafond) {
+      showWarning(`La remise ne peut pas dépasser le sous-total (${formatCurrency(plafond)}).`, 'Remise invalide');
+      return;
+    }
+    try {
+      setSavingRemise(true);
+      const res = await fetch('/api/remises', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: selectedVente.id, action: 'CORRIGER', remise: montant }),
+      });
+      const data = await res.json();
+      if (data.success) {
+        showSuccess(data.message || 'Remise corrigée et facture validée.', 'Remise');
+        setSelectedVente(null);
+        setRemiseCorrection('');
+        fetchVentes();
+      } else {
+        showError(data.error || 'Impossible d’enregistrer la remise.', 'Erreur remise');
+      }
+    } catch (err) {
+      console.error(err);
+      showError('Erreur réseau lors de l’envoi de la remise.', 'Erreur réseau');
+    } finally {
+      setSavingRemise(false);
+    }
+  };
 
   const handlePrint = () => {
     if (selectedVente) {
@@ -575,6 +619,10 @@ export default function VentesPage() {
                             ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30'
                             : v.statutPaiement === 'PARTIEL'
                             ? 'bg-amber-500/15 text-amber-400 border border-amber-500/30'
+                            : v.statutPaiement === 'REMISE_A_CORRIGER'
+                            ? 'bg-sky-500/15 text-sky-300 border border-sky-500/30'
+                            : v.statutPaiement === 'EN_ATTENTE_REMISE'
+                            ? 'bg-amber-500/15 text-amber-300 border border-amber-500/30'
                             : 'bg-rose-500/15 text-rose-400 border border-rose-500/30'
                         }`}
                       >
@@ -588,6 +636,10 @@ export default function VentesPage() {
                           ? 'Payé'
                           : v.statutPaiement === 'PARTIEL'
                           ? 'Acompte'
+                          : v.statutPaiement === 'REMISE_A_CORRIGER'
+                          ? 'Remise à corriger'
+                          : v.statutPaiement === 'EN_ATTENTE_REMISE'
+                          ? 'Remise en attente'
                           : 'À crédit'}
                       </span>
                     </td>
@@ -861,6 +913,40 @@ export default function VentesPage() {
               <p>Merci pour votre fidélité • SIDIBE SERVICES Guinée</p>
             </div>
           </div>
+
+          {selectedVente &&
+            ['EN_ATTENTE_REMISE', 'REMISE_A_CORRIGER'].includes(selectedVente.statutPaiement) && (
+              <div className="p-4 rounded-2xl bg-amber-500/10 border border-amber-500/30 space-y-3">
+                <p className="text-xs font-bold text-amber-300 flex items-center gap-2">
+                  <CheckCircle className="w-4 h-4" />
+                  {selectedVente.statutPaiement === 'REMISE_A_CORRIGER'
+                    ? "L’administrateur a renvoyé la remise : corrigez le montant puis renvoyez-la."
+                    : 'Remise en attente de validation par l’administrateur. Vous pouvez aussi proposer une correction.'}
+                </p>
+                <div className="flex flex-wrap items-end gap-2.5">
+                  <div>
+                    <label className="block text-[11px] text-slate-400 mb-1">Nouvelle remise (GNF)</label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={Math.round(Number(selectedVente.sousTotal) || 0)}
+                      value={remiseCorrection}
+                      onChange={(e) => setRemiseCorrection(e.target.value)}
+                      className="w-44 px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 text-sm text-white focus:outline-none focus:border-amber-400"
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleCorrigerRemise}
+                    disabled={savingRemise}
+                    className="px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-black flex items-center gap-2 disabled:opacity-50"
+                  >
+                    <CheckCircle className="w-4 h-4" />
+                    {savingRemise ? 'Envoi…' : 'Envoyer la remise'}
+                  </button>
+                </div>
+              </div>
+            )}
 
           <div className="flex flex-wrap items-center justify-end gap-2.5 pt-3 border-t border-slate-800">
             {selectedVente && (

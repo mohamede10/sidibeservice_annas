@@ -42,6 +42,8 @@ export interface CompanySettings {
   symboleDevise?: string;
   tvaTaux?: number;
   tvaActive?: boolean;
+  /** Exige la validation admin des remises POS des vendeurs. */
+  remiseValidationAdmin?: boolean;
   boutiquePriceMarkup?: number;
   boutiquePriceAdjustments?: BoutiquePriceAdjustments;
 
@@ -83,6 +85,7 @@ const defaultSettings: CompanySettings = {
   symboleDevise: 'GNF',
   tvaTaux: 18,
   tvaActive: false,
+  remiseValidationAdmin: true,
   boutiquePriceMarkup: 0,
   boutiquePriceAdjustments: {},
   // Sécurité
