@@ -1122,19 +1122,19 @@ export default function PosPage() {
         <div className="lg:col-span-5 xl:col-span-4 flex flex-col glass-panel rounded-3xl p-5 border border-amber-500/20 shadow-2xl relative">
           {/* Cart Header */}
           <div className="flex items-center justify-between pb-4 border-b border-slate-800">
-            <div className="flex items-center gap-2">
-              <ShoppingCart className="w-5 h-5 text-amber-400" />
-              <h2 className="font-bold text-white text-base">Panier de Vente</h2>
-              <span className="px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-400 text-xs font-bold">
+            <div className="flex items-center gap-2.5">
+              <ShoppingCart className="w-7 h-7 text-amber-400" />
+              <h2 className="font-bold text-white text-xl sm:text-2xl leading-tight">Panier de Vente</h2>
+              <span className="px-2.5 py-1 rounded-full bg-amber-500/20 text-amber-400 text-sm font-black">
                 {totalItems}
               </span>
             </div>
             {cart.length > 0 && (
               <button
                 onClick={clearCart}
-                className="text-xs text-slate-400 hover:text-rose-400 transition-colors flex items-center gap-1"
+                className="text-sm font-semibold text-slate-400 hover:text-rose-400 transition-colors flex items-center gap-1.5"
               >
-                <Trash2 className="w-3.5 h-3.5" />
+                <Trash2 className="w-4 h-4" />
                 Vider
               </button>
             )}
@@ -1142,7 +1142,7 @@ export default function PosPage() {
 
           {/* Customer Selector */}
           <div className="py-3 border-b border-slate-800 relative">
-            <label className="text-xs font-medium text-slate-400 mb-1 block flex items-center justify-between">
+            <label className="text-sm sm:text-[15px] font-semibold text-slate-300 mb-1.5 block flex items-center justify-between">
               <span>Client associé :</span>
               {selectedClient && (
                 <button
@@ -1154,7 +1154,7 @@ export default function PosPage() {
                     setClientAdresse('');
                     setClientEmail('');
                   }}
-                  className="text-[10px] text-rose-400 hover:underline"
+                  className="text-xs font-bold text-rose-400 hover:underline"
                 >
                   Détacher
                 </button>
@@ -1176,9 +1176,9 @@ export default function PosPage() {
                   setClientEmail('');
                   setShowClientDropdown(true);
                 }}
-                className="w-full pl-9 pr-4 py-2 rounded-xl bg-slate-900 border border-slate-700 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-amber-400"
+                className="w-full pl-11 pr-4 py-3 rounded-xl bg-slate-900 border border-slate-700 text-sm sm:text-base text-white placeholder-slate-500 focus:outline-none focus:border-amber-400"
               />
-              <User className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-amber-400" />
+              <User className="absolute left-3.5 top-1/2 -translate-y-1/2 w-5 h-5 text-amber-400" />
             </div>
 
             {/* Dropdown list of clients */}
@@ -1188,14 +1188,14 @@ export default function PosPage() {
                   <button
                     key={c.id}
                     onClick={() => handleSelectClient(c)}
-                    className="w-full text-left p-2 rounded-lg hover:bg-slate-800 text-xs text-slate-200 flex items-center justify-between"
+                    className="w-full text-left p-2.5 rounded-lg hover:bg-slate-800 text-sm text-slate-200 flex items-center justify-between gap-2"
                   >
-                    <div>
-                      <p className="font-semibold text-white">{c.nom}</p>
-                      <p className="text-[10px] text-slate-400">{c.telephone || 'Sans numéro'}</p>
+                    <div className="min-w-0">
+                      <p className="font-bold text-white truncate">{c.nom}</p>
+                      <p className="text-xs text-slate-400">{c.telephone || 'Sans numéro'}</p>
                     </div>
                     {c.soldeDette > 0 && (
-                      <span className="text-[10px] text-rose-400 font-bold bg-rose-500/10 px-1.5 py-0.5 rounded">
+                      <span className="shrink-0 text-xs text-rose-400 font-bold bg-rose-500/10 px-2 py-1 rounded">
                         Dette: {formatCurrency(c.soldeDette)}
                       </span>
                     )}
@@ -1208,27 +1208,28 @@ export default function PosPage() {
           {/* Cart Item List */}
           <div className="flex-1 my-3 space-y-2.5 overflow-y-auto max-h-[360px] pr-1">
             {cart.length === 0 ? (
-              <div className="text-center py-16 text-slate-500 text-xs">
-                <Package className="w-10 h-10 mx-auto text-slate-600 mb-2 opacity-60" />
-                Le panier est vide.<br />Cliquez sur le bouton + d&apos;un article pour l&apos;ajouter.
+              <div className="text-center py-16 px-4 text-slate-400 text-base sm:text-lg leading-relaxed">
+                <Package className="w-16 h-16 mx-auto text-slate-600 mb-4 opacity-70" />
+                <p className="font-bold text-slate-300 text-lg sm:text-xl mb-1">Le panier est vide.</p>
+                <p className="text-sm sm:text-base">Cliquez sur le bouton + d&apos;un article pour l&apos;ajouter.</p>
               </div>
             ) : (
               cart.map((item) => (
                 <div
                   key={item.varianteId}
-                  className="p-3 rounded-2xl bg-slate-900/80 border border-slate-800/90 text-xs"
+                  className="p-3.5 rounded-2xl bg-slate-900/80 border border-slate-800/90 text-sm"
                 >
                   <div className="flex items-start justify-between gap-3">
                     <div className="flex-1 min-w-0">
-                      <p className="font-bold text-white truncate">{item.nom}</p>
-                      <p className="text-[11px] text-slate-400">
+                      <p className="text-[15px] sm:text-base font-bold text-white truncate">{item.nom}</p>
+                      <p className="text-[13px] sm:text-sm text-slate-300 font-semibold">
                         {formatCurrency(item.prix)} x {item.quantite}
                         {item.prixPersonnalise && (
-                          <span className="ml-1 text-amber-400">(prix modifié)</span>
+                          <span className="ml-1 text-amber-400 font-bold">(prix modifié)</span>
                         )}
                       </p>
                       {item.prixPersonnalise && (
-                        <p className="text-[10px] text-slate-500 line-through">
+                        <p className="text-xs text-slate-500 line-through">
                           Prix initial: {formatCurrency(item.prixOriginal)}
                         </p>
                       )}
@@ -1237,9 +1238,10 @@ export default function PosPage() {
                     <div className="flex items-center gap-1.5 shrink-0">
                       <button
                         onClick={() => updateQuantity(item.varianteId, -1)}
-                        className="p-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 transition-colors"
+                        className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 transition-colors"
+                        aria-label="Diminuer la quantité"
                       >
-                        <Minus className="w-3.5 h-3.5" />
+                        <Minus className="w-4 h-4" />
                       </button>
                       <input
                         type="text"
@@ -1247,30 +1249,32 @@ export default function PosPage() {
                         value={item.quantite === 0 ? '' : item.quantite}
                         onChange={(e) => setQuantity(item.varianteId, e.target.value)}
                         onBlur={() => normalizeQuantity(item.varianteId)}
-                        className="w-12 px-1 py-1 rounded-lg bg-slate-950 border border-slate-700 text-white font-bold text-center text-xs focus:outline-none focus:border-amber-400"
+                        className="w-14 px-1 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-white font-black text-center text-sm sm:text-base focus:outline-none focus:border-amber-400"
                       />
                       <button
                         onClick={() => updateQuantity(item.varianteId, 1)}
-                        className="p-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 transition-colors"
+                        className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 transition-colors"
+                        aria-label="Augmenter la quantité"
                       >
-                        <Plus className="w-3.5 h-3.5" />
+                        <Plus className="w-4 h-4" />
                       </button>
                       <button
                         onClick={() => removeFromCart(item.varianteId)}
-                        className="p-1 rounded-lg text-slate-500 hover:text-rose-400 transition-colors ml-1"
+                        className="p-1.5 rounded-lg text-slate-500 hover:text-rose-400 transition-colors ml-1"
+                        aria-label="Retirer l'article"
                       >
-                        <Trash2 className="w-3.5 h-3.5" />
+                        <Trash2 className="w-4 h-4" />
                       </button>
                     </div>
                   </div>
 
                   <div className="mt-2 pt-2 border-t border-slate-800/80">
-                    <label className="flex items-center gap-2 text-[11px] text-slate-300 cursor-pointer select-none">
+                    <label className="flex items-center gap-2 text-[13px] sm:text-sm font-semibold text-slate-200 cursor-pointer select-none">
                       <input
                         type="checkbox"
                         checked={item.prixPersonnalise}
                         onChange={(e) => togglePrixPersonnalise(item.varianteId, e.target.checked)}
-                        className="h-3.5 w-3.5 rounded border-slate-600 bg-slate-900 text-amber-500 focus:ring-amber-500/40"
+                        className="h-4 w-4 rounded border-slate-600 bg-slate-900 text-amber-500 focus:ring-amber-500/40"
                       />
                       Nouveau prix de vente
                     </label>
@@ -1281,10 +1285,10 @@ export default function PosPage() {
                           inputMode="numeric"
                           value={item.prix === 0 ? '' : item.prix}
                           onChange={(e) => updatePrixPersonnalise(item.varianteId, e.target.value)}
-                          className={`w-full px-2.5 py-1.5 rounded-lg bg-slate-950 border text-white text-xs focus:outline-none ${item.prix < item.prixOriginal ? 'border-rose-500 focus:border-rose-400' : 'border-amber-500/40 focus:border-amber-400'}`}
+                          className={`w-full px-3 py-2 rounded-lg bg-slate-950 border text-white text-sm sm:text-base font-bold focus:outline-none ${item.prix < item.prixOriginal ? 'border-rose-500 focus:border-rose-400' : 'border-amber-500/40 focus:border-amber-400'}`}
                           placeholder={`Minimum : ${formatCurrency(item.prixOriginal)}`}
                         />
-                        <span className="text-[10px] text-slate-500 whitespace-nowrap">GNF</span>
+                        <span className="text-xs font-bold text-slate-400 whitespace-nowrap">GNF</span>
                       </div>
                     )}
                     {item.prixPersonnalise && item.prix < item.prixOriginal && (
@@ -1300,19 +1304,19 @@ export default function PosPage() {
 
           {/* Cart Total & Checkout Trigger */}
           <div className="pt-4 border-t border-slate-800 space-y-3">
-            <div className="flex items-center justify-between text-sm">
-              <span className="text-slate-400">Sous-total :</span>
-              <span className="font-semibold text-slate-200">{formatCurrency(subtotal)}</span>
+            <div className="flex items-center justify-between text-base sm:text-lg">
+              <span className="text-slate-300 font-semibold">Sous-total :</span>
+              <span className="font-bold text-slate-100">{formatCurrency(subtotal)}</span>
             </div>
             {remiseMontant > 0 && (
-              <div className="flex items-center justify-between text-sm">
-                <span className="text-emerald-400">Remise accordée :</span>
-                <span className="font-semibold text-emerald-300">-{formatCurrency(remiseMontant)}</span>
+              <div className="flex items-center justify-between text-base sm:text-lg">
+                <span className="text-emerald-400 font-semibold">Remise accordée :</span>
+                <span className="font-bold text-emerald-300">-{formatCurrency(remiseMontant)}</span>
               </div>
             )}
-            <div className="flex items-center justify-between text-lg font-black">
-              <span className="text-white">TOTAL À PAYER :</span>
-              <span className="text-amber-400">{formatCurrency(totalNet)}</span>
+            <div className="flex items-center justify-between gap-2 text-xl sm:text-2xl font-black pt-1">
+              <span className="text-white leading-tight">TOTAL À PAYER :</span>
+              <span className="text-amber-400 whitespace-nowrap">{formatCurrency(totalNet)}</span>
             </div>
 
             <motion.button
@@ -1320,13 +1324,13 @@ export default function PosPage() {
               whileTap={{ scale: 0.98 }}
               disabled={cart.length === 0}
               onClick={handleOpenCheckout}
-              className={`w-full py-3.5 rounded-2xl font-black text-sm flex items-center justify-center gap-2 shadow-xl transition-all ${cart.length > 0
+              className={`w-full py-4 px-4 rounded-2xl font-black text-base sm:text-lg flex items-center justify-center gap-2.5 shadow-xl transition-all ${cart.length > 0
                   ? 'btn-gold'
-                  : 'bg-slate-800 text-slate-600 cursor-not-allowed border border-slate-700'
+                  : 'bg-slate-800 text-slate-500 cursor-not-allowed border border-slate-700'
                 }`}
             >
               <span>Valider le Règlement</span>
-              <ArrowRight className="w-4 h-4" />
+              <ArrowRight className="w-5 h-5" />
             </motion.button>
           </div>
         </div>
