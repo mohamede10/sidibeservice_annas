@@ -1125,7 +1125,7 @@ export default function ProduitsPage() {
                 className="pl-9 pr-8 py-2.5 rounded-xl bg-slate-900 border border-amber-500/30 text-xs font-bold text-amber-300 focus:outline-none focus:border-amber-400 cursor-pointer shadow-sm"
                 title="Filtrer par boutique ou afficher le stock global de toutes les boutiques"
               >
-                <option value="">🏪 Toutes les boutiques (Stock global)</option>
+                <option value="">TOUTES LES BOUTIQUES (STOCK GLOBAL)</option>
                 {pointsDeVente.map((pdv) => (
                   <option key={pdv.id} value={pdv.id}>
                     {pdv.nom} {pdv.ville ? `(${pdv.ville})` : ''}
