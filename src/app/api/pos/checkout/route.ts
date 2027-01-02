@@ -2,6 +2,12 @@ import { NextRequest, NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
 import { getActorId } from '@/lib/actor';
 import { readSettings } from '@/lib/settingsStore';
+import {
+  applyBoutiqueMarkup,
+  computeBoutiquePriceBoundaries,
+  getBoutiquePriceConfig,
+  resolveBoutiqueAdjustmentPercent,
+} from '@/lib/boutiquePricing';
 import { notifyAdminLowStock } from '@/lib/sms';
 import { notifyAdminLowStockEmail } from '@/lib/email';
 
@@ -140,13 +146,29 @@ export async function POST(request: NextRequest) {
     });
     const prixFixeParVariante = new Map(variantesPrix.map((v) => [v.id, v.prix]));
     if (!estBrouillon) {
+      // Bornes automatiques des 3 groupes de prix sur tout le catalogue actif.
+      const toutesVariantesPrix = await prisma.produitVariante.findMany({
+        where: { produit: { actif: true } },
+        select: { prix: true },
+      });
+      const boundariesPrixPOS = computeBoutiquePriceBoundaries(
+        toutesVariantesPrix.map((variante) => Number(variante.prix) || 0)
+      );
+      const configPrixBoutique = getBoutiquePriceConfig(reglages.boutiquePriceAdjustments, pvId);
       for (const ligne of lignesVente) {
         const prixFixe = ligne.varianteId ? prixFixeParVariante.get(ligne.varianteId) : undefined;
-        if (prixFixe !== undefined && ligne.prix < prixFixe) {
+        if (prixFixe === undefined) continue;
+        const plancherAutorise = configPrixBoutique
+          ? applyBoutiqueMarkup(
+              prixFixe,
+              resolveBoutiqueAdjustmentPercent(configPrixBoutique, prixFixe, boundariesPrixPOS)
+            )
+          : Math.round(prixFixe);
+        if (ligne.prix < plancherAutorise - 1) {
           return NextResponse.json(
             {
               success: false,
-              error: `Le prix de "${ligne.nom}" (${Math.round(ligne.prix)} GNF) ne peut pas être inférieur au prix fixé (${Math.round(prixFixe)} GNF).`,
+              error: `Le prix de "${ligne.nom}" (${Math.round(ligne.prix)} GNF) ne peut pas être inférieur au prix autorisé pour cette boutique (${plancherAutorise} GNF).`,
             },
             { status: 400 }
           );

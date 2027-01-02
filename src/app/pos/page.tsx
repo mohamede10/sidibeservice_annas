@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import Link from 'next/link';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
@@ -32,6 +32,10 @@ import { useAuth } from '@/contexts/AuthContext';
 import { enqueuePendingSale, getPendingSalesCount, makeOfflineId, syncPendingSales } from '@/lib/offlineSalesQueue';
 import { useToast } from '@/contexts/ToastContext';
 import { useSettings } from '@/contexts/SettingsContext';
+import {
+  computeBoutiquePriceBoundaries,
+  resolvePrixVenteBoutique,
+} from '@/lib/boutiquePricing';
 import {
   printInvoice,
   sendInvoiceViaWhatsApp,
@@ -144,6 +148,20 @@ export default function PosPage() {
   const [categories, setCategories] = useState<Array<{ id: number; nom: string }>>([]);
   const [clients, setClients] = useState<Client[]>([]);
   const [loading, setLoading] = useState(true);
+
+  // Prix de vente caisse POS de la boutique : ajustement automatique par gamme
+  // (moins chers → min, intermédiaires → normal, plus chers → max).
+  const limitesPrixPOS = useMemo(
+    () => computeBoutiquePriceBoundaries(produits.flatMap((p) => (p.variantes || []).map((v) => Number(v.prix) || 0))),
+    [produits]
+  );
+  const prixVenteBoutique = (prixBase: number | string | null | undefined) =>
+    resolvePrixVenteBoutique({
+      adjustments: settings?.boutiquePriceAdjustments,
+      pointDeVenteId: targetPointVenteId,
+      prixBase,
+      boundaries: limitesPrixPOS,
+    });
 
   // Filters
   const [searchTerm, setSearchTerm] = useState('');
@@ -387,6 +405,7 @@ export default function PosPage() {
           foundVariante = (foundProduit.variantes || []).find((v) => Number(v.id) === Number(l.varianteId));
         }
         const prixOriginal = foundVariante ? Number(foundVariante.prix) || 0 : Number(l.prixUnitaire) || 0;
+        const prixAuto = prixVenteBoutique(prixOriginal);
         const prix = Number(l.prixUnitaire);
         const sp = foundVariante?.stocksParPoint?.find(
           (s) => Number(s.pointDeVenteId) === Number(draftPdvId)
@@ -400,9 +419,9 @@ export default function PosPage() {
           nom: l.nomProduit || foundProduit?.nom || 'Article',
           taille: foundVariante?.taille,
           couleur: foundVariante?.couleur,
-          prix: Number.isFinite(prix) ? prix : prixOriginal,
+          prix: Number.isFinite(prix) ? prix : prixAuto,
           prixOriginal,
-          prixPersonnalise: Number.isFinite(prix) && Math.abs(prix - prixOriginal) > 0.01,
+          prixPersonnalise: Number.isFinite(prix) && Math.abs(prix - prixAuto) > 0.01,
           coutAchat: Number(l.coutUnitaire) || foundVariante?.coutAchat,
           quantite: Math.max(1, Math.floor(Number(l.quantite) || 1)),
           stockDisponible: stock,
@@ -484,12 +503,13 @@ export default function PosPage() {
       (p.categorieNom && p.categorieNom.toLowerCase().includes(term)) ||
       // Recherche directe par prix dans la caisse POS (ex: "50000" ou "50 000")
       p.variantes.some((v) => {
-        const pStr = String(v.prix);
-        const pRound = String(Math.round(v.prix));
+        const prixVente = prixVenteBoutique(v.prix);
+        const pStr = String(prixVente);
+        const pRound = String(Math.round(prixVente));
         return (
           pStr.includes(termClean) ||
           pRound.includes(termClean) ||
-          (!isNaN(termNum) && v.prix === termNum)
+          (!isNaN(termNum) && prixVente === termNum)
         );
       });
 
@@ -553,7 +573,7 @@ export default function PosPage() {
           nom: produit.nom,
           taille: selectedVar.taille,
           couleur: selectedVar.couleur,
-          prix: selectedVar.prix,
+          prix: prixVenteBoutique(selectedVar.prix),
           prixOriginal: selectedVar.prix,
           prixPersonnalise: false,
           coutAchat: selectedVar.coutAchat,
@@ -616,10 +636,11 @@ export default function PosPage() {
     setCart((prev) =>
       prev.map((item) => {
         if (item.varianteId !== varianteId) return item;
+        const prixAuto = prixVenteBoutique(item.prixOriginal);
         if (enabled) {
-          return { ...item, prixPersonnalise: true, prix: item.prixOriginal };
+          return { ...item, prixPersonnalise: true, prix: prixAuto };
         }
-        return { ...item, prixPersonnalise: false, prix: item.prixOriginal };
+        return { ...item, prixPersonnalise: false, prix: prixAuto };
       })
     );
   };
@@ -804,9 +825,12 @@ export default function PosPage() {
       return;
     }
 
-    const ligneSousPrixFixe = cart.find((item) => item.prixPersonnalise && item.prix < item.prixOriginal);
+    const ligneSousPrixFixe = cart.find(
+      (item) => item.prixPersonnalise && item.prix < prixVenteBoutique(item.prixOriginal) - 1
+    );
     if (ligneSousPrixFixe) {
-      showWarning(`Le nouveau prix de "${ligneSousPrixFixe.nom}" ne peut pas être inférieur au prix fixé (${formatCurrency(ligneSousPrixFixe.prixOriginal)}).`);
+      const plancherAutorise = prixVenteBoutique(ligneSousPrixFixe.prixOriginal);
+      showWarning(`Le nouveau prix de "${ligneSousPrixFixe.nom}" ne peut pas être inférieur au prix autorisé pour cette boutique (${formatCurrency(plancherAutorise)}).`);
       return;
     }
 
@@ -1152,7 +1176,7 @@ export default function PosPage() {
                 const stock = targetPointVenteId
                   ? (sp ? sp.quantite : (((p.statsParBoutique as any)?.[targetPointVenteId] ?? (p.statsParBoutique as any)?.[String(targetPointVenteId)])?.stock ?? 0))
                   : (mainVar ? mainVar.quantiteStock : 0);
-                const prix = mainVar ? mainVar.prix : 0;
+                const prix = mainVar ? prixVenteBoutique(mainVar.prix) : 0;
 
                 return (
                   <motion.div
@@ -1385,15 +1409,15 @@ export default function PosPage() {
                           inputMode="numeric"
                           value={item.prix === 0 ? '' : item.prix}
                           onChange={(e) => updatePrixPersonnalise(item.varianteId, e.target.value)}
-                          className={`w-full px-3 py-2 rounded-lg bg-slate-950 border text-white text-sm sm:text-base font-bold focus:outline-none ${item.prix < item.prixOriginal ? 'border-rose-500 focus:border-rose-400' : 'border-amber-500/40 focus:border-amber-400'}`}
-                          placeholder={`Minimum : ${formatCurrency(item.prixOriginal)}`}
+                          className={`w-full px-3 py-2 rounded-lg bg-slate-950 border text-white text-sm sm:text-base font-bold focus:outline-none ${item.prix < prixVenteBoutique(item.prixOriginal) ? 'border-rose-500 focus:border-rose-400' : 'border-amber-500/40 focus:border-amber-400'}`}
+                          placeholder={`Minimum : ${formatCurrency(prixVenteBoutique(item.prixOriginal))}`}
                         />
                         <span className="text-xs font-bold text-slate-400 whitespace-nowrap">GNF</span>
                       </div>
                     )}
-                    {item.prixPersonnalise && item.prix < item.prixOriginal && (
+                    {item.prixPersonnalise && item.prix < prixVenteBoutique(item.prixOriginal) && (
                       <p className="mt-1 text-[20px] text-rose-400 font-semibold">
-                        Prix inférieur au prix fixé ({formatCurrency(item.prixOriginal)})
+                        Prix inférieur au prix autorisé ({formatCurrency(prixVenteBoutique(item.prixOriginal))})
                       </p>
                     )}
                   </div>
