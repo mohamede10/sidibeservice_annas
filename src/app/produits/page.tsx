@@ -985,12 +985,13 @@ export default function ProduitsPage() {
             <History className="w-4 h-4 text-amber-400" />
             <span>Mouvements Stock</span>
           </Link>
+          {/*
           <ExportButton
             onExport={handleExportProduits}
             disabled={loading}
             count={filtered.length}
             label="Exporter CSV"
-          />
+          />*/}
           <button
             type="button"
             onClick={handleExportProduitsPdf}
